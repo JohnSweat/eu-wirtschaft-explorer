@@ -1,0 +1,48 @@
+name: Update EU Open Data Snapshots
+
+on:
+  schedule:
+    # Weekly every Monday at 06:15 UTC
+    - cron: '15 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      include_wave2:
+        description: 'Also attempt Wave 2 OECD CLI fetch'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  fetch-data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile || pnpm install
+      - name: Run EU Open Data Pipeline
+        env:
+          DESTATIS_API_TOKEN: ${{ secrets.DESTATIS_API_TOKEN }}
+        run: |
+          pnpm --filter @eu-wirtschaft/core build
+          if [ "${{ inputs.include_wave2 }}" = "true" ]; then
+            pnpm --filter @eu-wirtschaft/data-pipeline run sync -- --include-wave2
+          else
+            pnpm --filter @eu-wirtschaft/data-pipeline run sync
+          fi
+      - name: Commit refreshed snapshots if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/web/public/data
+          if git diff --staged --quiet; then
+            echo "No data changes detected."
+          else
+            git commit -m "chore(data): refresh EU open data snapshots"
+            git push
+          fi

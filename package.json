@@ -1,0 +1,28 @@
+{
+  "name": "eu-wirtschaft-explorer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Interaktive EU-Wirtschafts-Workbench (GitHub Pages) & lokaler MCP-Server auf Basis offener EU-APIs.",
+  "packageManager": "pnpm@10.0.0",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @eu-wirtschaft/web dev",
+    "build": "pnpm --filter @eu-wirtschaft/core build && pnpm --filter @eu-wirtschaft/data-pipeline build && pnpm --filter @eu-wirtschaft/mcp-server build && pnpm --filter @eu-wirtschaft/web build",
+    "build:pages": "pnpm --filter @eu-wirtschaft/core build && VITE_BASE_PATH=/eu-wirtschaft-explorer/ pnpm --filter @eu-wirtschaft/web build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "pipeline:fetch": "pnpm --filter @eu-wirtschaft/core build && pnpm --filter @eu-wirtschaft/data-pipeline run sync",
+    "mcp:start": "pnpm --filter @eu-wirtschaft/mcp-server start"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild"]
+  }
+}
