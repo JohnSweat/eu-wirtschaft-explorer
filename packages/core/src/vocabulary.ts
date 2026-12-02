@@ -1,0 +1,163 @@
+import type { BilingualText, Locale } from './i18n.js';
+
+export interface GeoEntity {
+  code: string; // Canonical ISO-2 or aggregate ('DE', 'GR', 'RO', 'EA20', 'EU27')
+  eurostatCode: string; // e.g. 'EL', 'EU27_2020', 'EA20'
+  ecbCode: string; // e.g. 'GR', 'U2'
+  amecoCode: string; // e.g. 'DEU', 'GRC', 'ROM', 'EA20', 'EU27'
+  giscoCode?: string; // GISCO NUTS-0 CNTR_CODE ('EL' for Greece)
+  isAggregate: boolean;
+  inEurozone: boolean;
+  name: BilingualText;
+}
+
+export const GEO_ENTITIES: readonly GeoEntity[] = [
+  { code: 'EA20', eurostatCode: 'EA20', ecbCode: 'U2', amecoCode: 'EA20', isAggregate: true, inEurozone: true, name: { de: 'Eurozone (EA20)', en: 'Euro Area (EA20)' } },
+  { code: 'EU27', eurostatCode: 'EU27_2020', ecbCode: 'B6', amecoCode: 'EU27', isAggregate: true, inEurozone: false, name: { de: 'EU-27 Gesamt', en: 'EU-27 Total' } },
+  { code: 'DE', eurostatCode: 'DE', ecbCode: 'DE', amecoCode: 'DEU', giscoCode: 'DE', isAggregate: false, inEurozone: true, name: { de: 'Deutschland', en: 'Germany' } },
+  { code: 'AT', eurostatCode: 'AT', ecbCode: 'AT', amecoCode: 'AUT', giscoCode: 'AT', isAggregate: false, inEurozone: true, name: { de: 'Österreich', en: 'Austria' } },
+  { code: 'FR', eurostatCode: 'FR', ecbCode: 'FR', amecoCode: 'FRA', giscoCode: 'FR', isAggregate: false, inEurozone: true, name: { de: 'Frankreich', en: 'France' } },
+  { code: 'ES', eurostatCode: 'ES', ecbCode: 'ES', amecoCode: 'ESP', giscoCode: 'ES', isAggregate: false, inEurozone: true, name: { de: 'Spanien', en: 'Spain' } },
+  { code: 'IT', eurostatCode: 'IT', ecbCode: 'IT', amecoCode: 'ITA', giscoCode: 'IT', isAggregate: false, inEurozone: true, name: { de: 'Italien', en: 'Italy' } },
+  { code: 'NL', eurostatCode: 'NL', ecbCode: 'NL', amecoCode: 'NLD', giscoCode: 'NL', isAggregate: false, inEurozone: true, name: { de: 'Niederlande', en: 'Netherlands' } },
+  { code: 'PL', eurostatCode: 'PL', ecbCode: 'PL', amecoCode: 'POL', giscoCode: 'PL', isAggregate: false, inEurozone: false, name: { de: 'Polen', en: 'Poland' } },
+  { code: 'BE', eurostatCode: 'BE', ecbCode: 'BE', amecoCode: 'BEL', giscoCode: 'BE', isAggregate: false, inEurozone: true, name: { de: 'Belgien', en: 'Belgium' } },
+  { code: 'BG', eurostatCode: 'BG', ecbCode: 'BG', amecoCode: 'BGR', giscoCode: 'BG', isAggregate: false, inEurozone: true, name: { de: 'Bulgarien', en: 'Bulgaria' } },
+  { code: 'HR', eurostatCode: 'HR', ecbCode: 'HR', amecoCode: 'HRV', giscoCode: 'HR', isAggregate: false, inEurozone: true, name: { de: 'Kroatien', en: 'Croatia' } },
+  { code: 'CY', eurostatCode: 'CY', ecbCode: 'CY', amecoCode: 'CYP', giscoCode: 'CY', isAggregate: false, inEurozone: true, name: { de: 'Zypern', en: 'Cyprus' } },
+  { code: 'CZ', eurostatCode: 'CZ', ecbCode: 'CZ', amecoCode: 'CZE', giscoCode: 'CZ', isAggregate: false, inEurozone: false, name: { de: 'Tschechien', en: 'Czechia' } },
+  { code: 'DK', eurostatCode: 'DK', ecbCode: 'DK', amecoCode: 'DNK', giscoCode: 'DK', isAggregate: false, inEurozone: false, name: { de: 'Dänemark', en: 'Denmark' } },
+  { code: 'EE', eurostatCode: 'EE', ecbCode: 'EE', amecoCode: 'EST', giscoCode: 'EE', isAggregate: false, inEurozone: true, name: { de: 'Estland', en: 'Estonia' } },
+  { code: 'FI', eurostatCode: 'FI', ecbCode: 'FI', amecoCode: 'FIN', giscoCode: 'FI', isAggregate: false, inEurozone: true, name: { de: 'Finnland', en: 'Finland' } },
+  { code: 'GR', eurostatCode: 'EL', ecbCode: 'GR', amecoCode: 'GRC', giscoCode: 'EL', isAggregate: false, inEurozone: true, name: { de: 'Griechenland', en: 'Greece' } },
+  { code: 'HU', eurostatCode: 'HU', ecbCode: 'HU', amecoCode: 'HUN', giscoCode: 'HU', isAggregate: false, inEurozone: false, name: { de: 'Ungarn', en: 'Hungary' } },
+  { code: 'IE', eurostatCode: 'IE', ecbCode: 'IE', amecoCode: 'IRL', giscoCode: 'IE', isAggregate: false, inEurozone: true, name: { de: 'Irland', en: 'Ireland' } },
+  { code: 'LV', eurostatCode: 'LV', ecbCode: 'LV', amecoCode: 'LVA', giscoCode: 'LV', isAggregate: false, inEurozone: true, name: { de: 'Lettland', en: 'Latvia' } },
+  { code: 'LT', eurostatCode: 'LT', ecbCode: 'LT', amecoCode: 'LTU', giscoCode: 'LT', isAggregate: false, inEurozone: true, name: { de: 'Litauen', en: 'Lithuania' } },
+  { code: 'LU', eurostatCode: 'LU', ecbCode: 'LU', amecoCode: 'LUX', giscoCode: 'LU', isAggregate: false, inEurozone: true, name: { de: 'Luxemburg', en: 'Luxembourg' } },
+  { code: 'MT', eurostatCode: 'MT', ecbCode: 'MT', amecoCode: 'MLT', giscoCode: 'MT', isAggregate: false, inEurozone: true, name: { de: 'Malta', en: 'Malta' } },
+  { code: 'PT', eurostatCode: 'PT', ecbCode: 'PT', amecoCode: 'PRT', giscoCode: 'PT', isAggregate: false, inEurozone: true, name: { de: 'Portugal', en: 'Portugal' } },
+  { code: 'RO', eurostatCode: 'RO', ecbCode: 'RO', amecoCode: 'ROM', giscoCode: 'RO', isAggregate: false, inEurozone: false, name: { de: 'Rumänien', en: 'Romania' } },
+  { code: 'SK', eurostatCode: 'SK', ecbCode: 'SK', amecoCode: 'SVK', giscoCode: 'SK', isAggregate: false, inEurozone: true, name: { de: 'Slowakei', en: 'Slovakia' } },
+  { code: 'SI', eurostatCode: 'SI', ecbCode: 'SI', amecoCode: 'SVN', giscoCode: 'SI', isAggregate: false, inEurozone: true, name: { de: 'Slowenien', en: 'Slovenia' } },
+  { code: 'SE', eurostatCode: 'SE', ecbCode: 'SE', amecoCode: 'SWE', giscoCode: 'SE', isAggregate: false, inEurozone: false, name: { de: 'Schweden', en: 'Sweden' } },
+];
+
+export const EU27_COUNTRY_CODES = GEO_ENTITIES.filter((g) => !g.isAggregate).map((g) => g.code);
+
+export interface GeoPreset {
+  id: string;
+  label: BilingualText;
+  geos: string[];
+}
+
+export const GEO_PRESETS: readonly GeoPreset[] = [
+  {
+    id: 'at_de_es',
+    label: { de: 'AT · DE · ES + EA20', en: 'AT · DE · ES + EA20' },
+    geos: ['AT', 'DE', 'ES', 'EA20'],
+  },
+  {
+    id: 'big4',
+    label: { de: 'Große 4 (DE, FR, IT, ES)', en: 'Big 4 (DE, FR, IT, ES)' },
+    geos: ['DE', 'FR', 'IT', 'ES', 'EA20'],
+  },
+  {
+    id: 'core_eu',
+    label: { de: 'Kernländer + Polen', en: 'Core EU + Poland' },
+    geos: ['DE', 'AT', 'FR', 'NL', 'PL', 'EU27'],
+  },
+  {
+    id: 'north_south',
+    label: { de: 'Nord vs. Süd', en: 'North vs. South' },
+    geos: ['DE', 'NL', 'SE', 'ES', 'IT', 'GR'],
+  },
+];
+
+const BY_CODE = new Map(GEO_ENTITIES.map((g) => [g.code, g]));
+const BY_EUROSTAT = new Map(GEO_ENTITIES.map((g) => [g.eurostatCode, g]));
+const BY_AMECO = new Map(GEO_ENTITIES.map((g) => [g.amecoCode, g]));
+const BY_ECB = new Map(GEO_ENTITIES.map((g) => [g.ecbCode, g]));
+
+export function getGeoEntity(code: string): GeoEntity | undefined {
+  return (
+    BY_CODE.get(code) ??
+    BY_EUROSTAT.get(code) ??
+    BY_AMECO.get(code) ??
+    BY_ECB.get(code)
+  );
+}
+
+export function normalizeGeoCode(raw: string): string {
+  const upper = raw.trim().toUpperCase();
+  return getGeoEntity(upper)?.code ?? upper;
+}
+
+export function getGeoLabel(code: string, locale: Locale): string {
+  const entity = getGeoEntity(code);
+  if (!entity) return code;
+  return locale === 'de' ? entity.name.de : entity.name.en;
+}
+
+export function toEurostatGeo(code: string): string {
+  return getGeoEntity(code)?.eurostatCode ?? code;
+}
+
+export function toAmecoGeo(code: string): string {
+  return getGeoEntity(code)?.amecoCode ?? code;
+}
+
+export function toEcbGeo(code: string): string {
+  return getGeoEntity(code)?.ecbCode ?? code;
+}
+
+/** Curated German NUTS-2 region names (plus Austria) for crisp labeling even before GeoJSON loads */
+export const DE_NUTS2_LABELS: Record<string, string> = {
+  DE11: 'Stuttgart',
+  DE12: 'Karlsruhe',
+  DE13: 'Freiburg',
+  DE14: 'Tübingen',
+  DE21: 'Oberbayern (München)',
+  DE22: 'Niederbayern',
+  DE23: 'Oberpfalz',
+  DE24: 'Oberfranken',
+  DE25: 'Mittelfranken',
+  DE26: 'Unterfranken',
+  DE27: 'Schwaben',
+  DE30: 'Berlin',
+  DE40: 'Brandenburg',
+  DE50: 'Bremen',
+  DE60: 'Hamburg',
+  DE71: 'Darmstadt (Frankfurt/Rhein-Main)',
+  DE72: 'Gießen',
+  DE73: 'Kassel',
+  DE80: 'Mecklenburg-Vorpommern',
+  DE91: 'Braunschweig',
+  DE92: 'Hannover',
+  DE93: 'Lüneburg',
+  DE94: 'Weser-Ems',
+  DEA1: 'Düsseldorf',
+  DEA2: 'Köln',
+  DEA3: 'Münster',
+  DEA4: 'Detmold',
+  DEA5: 'Arnsberg',
+  DEB1: 'Koblenz',
+  DEB2: 'Trier',
+  DEB3: 'Rheinhessen-Pfalz',
+  DEC0: 'Saarland',
+  DED2: 'Dresden',
+  DED4: 'Chemnitz',
+  DED5: 'Leipzig',
+  DEE0: 'Sachsen-Anhalt',
+  DEF0: 'Schleswig-Holstein',
+  DEG0: 'Thüringen',
+  AT11: 'Burgenland',
+  AT12: 'Niederösterreich',
+  AT13: 'Wien',
+  AT21: 'Kärnten',
+  AT22: 'Steiermark',
+  AT31: 'Oberösterreich',
+  AT32: 'Salzburg',
+  AT33: 'Tirol',
+  AT34: 'Vorarlberg',
+};
