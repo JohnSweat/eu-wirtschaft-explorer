@@ -1,4 +1,5 @@
 import {
+  EURO_AREA_CODE,
   computeRealInterestRateSeries,
   computeSeriesStats,
   formatNumber,
@@ -30,19 +31,23 @@ interface KpiTile {
 
 export function KpiStrip({ datasets, lang, onNavigate }: KpiStripProps) {
   const tiles: KpiTile[] = [];
+  const since2019 = lang === 'de' ? 's. 2019' : 'vs 2019';
 
-  const hicp = datasets.hicp_inflation?.series.EA20;
+  const hicp =
+    datasets.hicp_inflation?.series[EURO_AREA_CODE] ??
+    datasets.hicp_inflation?.series.EA20;
   const hicpStats = hicp ? computeSeriesStats(hicp, '2021') : null;
   if (hicpStats) {
     const distTarget = hicpStats.latest.value - 2.0;
     tiles.push({
-      id: 'kpi-ea20-hicp',
+      id: 'kpi-ea21-hicp',
       label: { de: 'Inflation (HVPI)', en: 'Inflation (HICP)' },
-      geoTag: 'EA20',
+      geoTag: EURO_AREA_CODE,
       valueText: formatUnitValue(hicpStats.latest.value, 'pct', lang),
       periodText: formatPeriodLabel(hicpStats.latest.period, lang),
       deltaText: `${distTarget >= 0 ? '+' : ''}${formatNumber(distTarget, lang, 1)} ${lang === 'de' ? 'vs. 2 %' : 'vs 2%'}`,
-      deltaTone: Math.abs(distTarget) <= 0.4 ? 'positive' : distTarget > 0.4 ? 'negative' : 'neutral',
+      deltaTone:
+        Math.abs(distTarget) <= 0.4 ? 'positive' : distTarget > 0.4 ? 'negative' : 'neutral',
       explainLine: {
         de: 'EZB-Ziel liegt bei 2,0 % – Vergleich AT/DE/ES öffnen',
         en: 'ECB target sits at 2.0% — open AT/DE/ES comparison',
@@ -51,22 +56,23 @@ export function KpiStrip({ datasets, lang, onNavigate }: KpiStripProps) {
         tab: 'compare',
         indicator: 'hicp_inflation',
         overlay: 'ecb_dfr',
-        geo: ['AT', 'DE', 'ES', 'EA20'],
+        geo: ['AT', 'DE', 'ES', EURO_AREA_CODE],
         from: '2021',
       },
     });
   }
 
-  const dfr = datasets.ecb_dfr?.series.EA20;
+  const dfr =
+    datasets.ecb_dfr?.series[EURO_AREA_CODE] ?? datasets.ecb_dfr?.series.EA20;
   const dfrStats = dfr ? computeSeriesStats(dfr, '2021') : null;
   if (dfrStats) {
     tiles.push({
       id: 'kpi-ecb-dfr',
       label: { de: 'EZB-Leitzins (DFR)', en: 'ECB Policy Rate' },
-      geoTag: 'EZB',
+      geoTag: lang === 'de' ? 'EZB' : 'ECB',
       valueText: formatUnitValue(dfrStats.latest.value, 'pct', lang),
       periodText: formatPeriodLabel(dfrStats.latest.period, lang),
-      deltaText: `${lang === 'de' ? 'Peak' : 'Peak'} ${formatUnitValue(dfrStats.max.value, 'pct', lang)}`,
+      deltaText: `${lang === 'de' ? 'Hoch' : 'Peak'} ${formatUnitValue(dfrStats.max.value, 'pct', lang)}`,
       deltaTone: 'neutral',
       explainLine: {
         de: 'Einlagefazilität: Taktgeber für Tagesgeld & Kredite',
@@ -76,7 +82,7 @@ export function KpiStrip({ datasets, lang, onNavigate }: KpiStripProps) {
         tab: 'compare',
         indicator: 'ecb_dfr',
         overlay: 'hicp_inflation',
-        geo: ['EA20'],
+        geo: [EURO_AREA_CODE],
         from: '2021',
       },
     });
@@ -88,9 +94,12 @@ export function KpiStrip({ datasets, lang, onNavigate }: KpiStripProps) {
     if (latestReal) {
       tiles.push({
         id: 'kpi-real-rate',
-        label: { de: 'Realzins Eurozone', en: 'Eurozone Real Rate' },
-        geoTag: 'DFR−HVPI',
-        valueText: formatSignedDelta(latestReal.realRate, 'pct', lang).replace(/\u00A0(Pkt\.|pp)$/, '\u00A0%'),
+        label: { de: 'Realzins Eurozone', en: 'Euro Area Real Rate' },
+        geoTag: lang === 'de' ? 'DFR−HVPI' : 'DFR−HICP',
+        valueText: formatSignedDelta(latestReal.realRate, 'pct', lang).replace(
+          /\u00A0(Pkt\.|pp)$/,
+          '\u00A0%'
+        ),
         periodText: formatPeriodLabel(latestReal.period, lang),
         deltaText:
           latestReal.realRate >= 0
@@ -109,7 +118,7 @@ export function KpiStrip({ datasets, lang, onNavigate }: KpiStripProps) {
           tab: 'compare',
           indicator: 'hicp_inflation',
           overlay: 'ecb_dfr',
-          geo: ['EA20', 'DE', 'AT', 'ES'],
+          geo: [EURO_AREA_CODE, 'DE', 'AT', 'ES'],
           from: '2021',
         },
       });
@@ -150,7 +159,7 @@ export function KpiStrip({ datasets, lang, onNavigate }: KpiStripProps) {
       geoTag: 'DE',
       valueText: formatUnitValue(bundStats.latest.value, 'pct', lang),
       periodText: formatPeriodLabel(bundStats.latest.period, lang),
-      deltaText: `${formatSignedDelta(bundStats.deltaFromStart, 'pct', lang)} s. 2019`,
+      deltaText: `${formatSignedDelta(bundStats.deltaFromStart, 'pct', lang)} ${since2019}`,
       deltaTone: 'neutral',
       explainLine: {
         de: 'Europas Referenzzins für langfristige Finanzierung',
@@ -175,7 +184,7 @@ export function KpiStrip({ datasets, lang, onNavigate }: KpiStripProps) {
       geoTag: 'EU-27',
       valueText: formatUnitValue(unempStats.latest.value, 'pct', lang),
       periodText: formatPeriodLabel(unempStats.latest.period, lang),
-      deltaText: `${formatSignedDelta(unempStats.deltaFromStart, 'pct', lang)} s. 2019`,
+      deltaText: `${formatSignedDelta(unempStats.deltaFromStart, 'pct', lang)} ${since2019}`,
       deltaTone: unempStats.deltaFromStart <= 0 ? 'positive' : 'negative',
       explainLine: {
         de: 'Harmonisierte ILO-Quote für faire EU-Vergleiche',

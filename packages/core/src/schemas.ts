@@ -158,10 +158,11 @@ export const WorkbenchStateSchema = z.object({
   tab: WorkbenchTabSchema.default('overview'),
   indicator: z.string().default('hicp_inflation'),
   overlay: z.string().nullable().default('ecb_dfr'),
-  geo: z.array(z.string()).default(['AT', 'DE', 'ES', 'EA20']),
+  geo: z.array(z.string()).default(['AT', 'DE', 'ES', 'EA21']),
   from: z.string().default('2021'),
   mapMode: z.enum(['eu27', 'nuts2']).default('eu27'),
   mapIndicator: z.string().default('hicp_inflation'),
+  mapCountry: z.string().default('ALL'),
   lang: LocaleSchema.default('de'),
 });
 export type WorkbenchState = z.infer<typeof WorkbenchStateSchema>;

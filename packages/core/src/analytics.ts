@@ -6,7 +6,7 @@ import {
   formatUnitValue,
   type Locale,
 } from './i18n.js';
-import { getGeoLabel } from './vocabulary.js';
+import { EURO_AREA_CODE, getGeoLabel } from './vocabulary.js';
 
 export interface SeriesStats {
   count: number;
@@ -20,21 +20,56 @@ export interface SeriesStats {
   lastForecastPoint?: DataPoint;
 }
 
+function periodToMonthBounds(period: string): { start: number; end: number } | null {
+  const trimmed = period.trim();
+  const yOnly = /^(\d{4})$/.exec(trimmed);
+  if (yOnly) {
+    const y = Number(yOnly[1]);
+    return { start: y * 12 + 1, end: y * 12 + 12 };
+  }
+  const ym = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(trimmed);
+  if (ym) {
+    const m = Number(ym[1]) * 12 + Number(ym[2]);
+    return { start: m, end: m };
+  }
+  const yq = /^(\d{4})-Q([1-4])$/i.exec(trimmed);
+  if (yq) {
+    const y = Number(yq[1]);
+    const q = Number(yq[2]);
+    return { start: y * 12 + (q - 1) * 3 + 1, end: y * 12 + q * 3 };
+  }
+  return null;
+}
+
 /**
- * Filter a time series to points whose period starts at or after `fromPeriod` (e.g. "2021" or "2021-01").
+ * Filter a time series to points whose period falls within [fromPeriod, toPeriod],
+ * properly normalizing annual (YYYY), quarterly (YYYY-Q#), and monthly (YYYY-MM) bounds.
  */
 export function filterPointsFrom(
   points: readonly DataPoint[],
   fromPeriod?: string,
   toPeriod?: string
 ): DataPoint[] {
+  const fromBounds = fromPeriod ? periodToMonthBounds(fromPeriod) : null;
+  const toBounds = toPeriod ? periodToMonthBounds(toPeriod) : null;
+
   return points.filter((p) => {
+    const ptBounds = periodToMonthBounds(p.period);
+    if (ptBounds) {
+      if (fromBounds && ptBounds.end < fromBounds.start) return false;
+      if (toBounds && ptBounds.start > toBounds.end) return false;
+      return true;
+    }
     if (fromPeriod && p.period < fromPeriod) return false;
     if (toPeriod && p.period > `${toPeriod}\uffff`) return false;
     return true;
   });
 }
 
+/**
+ * Computes summary statistics strictly over realized (non-forecast) points so future projections
+ * never masquerade as past peaks, while exposing `lastForecastPoint` separately.
+ */
 export function computeSeriesStats(
   points: readonly DataPoint[],
   fromPeriod?: string
@@ -44,28 +79,31 @@ export function computeSeriesStats(
 
   const sorted = [...filtered].sort((a, b) => a.period.localeCompare(b.period));
   const actuals = sorted.filter((p) => !p.isForecast);
-  const latest = actuals.length > 0 ? actuals[actuals.length - 1] : sorted[sorted.length - 1];
-  const lastForecastPoint =
-    sorted.some((p) => p.isForecast) ? sorted[sorted.length - 1] : undefined;
+  const basis = actuals.length > 0 ? actuals : sorted;
 
-  const earliest = sorted[0];
-  let min = sorted[0];
-  let max = sorted[0];
+  const earliest = basis[0];
+  const latest = basis[basis.length - 1];
+  const lastForecastPoint = sorted.some((p) => p.isForecast)
+    ? sorted[sorted.length - 1]
+    : undefined;
+
+  let min = basis[0];
+  let max = basis[0];
   let sum = 0;
 
-  for (const pt of sorted) {
+  for (const pt of basis) {
     sum += pt.value;
     if (pt.value < min.value) min = pt;
     if (pt.value > max.value) max = pt;
   }
 
   return {
-    count: sorted.length,
+    count: basis.length,
     earliest,
     latest,
     min,
     max,
-    mean: sum / sorted.length,
+    mean: sum / basis.length,
     deltaFromStart: latest.value - earliest.value,
     deltaFromPeak: latest.value - max.value,
     lastForecastPoint,
@@ -111,7 +149,40 @@ export function computeRealInterestRateSeries(
 export interface CorrelationResult {
   overlapCount: number;
   pearsonR: number;
-  strength: 'strong_positive' | 'moderate_positive' | 'weak' | 'moderate_negative' | 'strong_negative';
+  strength:
+    | 'strong_positive'
+    | 'moderate_positive'
+    | 'weak'
+    | 'moderate_negative'
+    | 'strong_negative';
+  alignment: 'exact' | 'monthly_to_quarterly';
+}
+
+function aggregateMonthlyToQuarterly(points: readonly DataPoint[]): DataPoint[] {
+  const buckets = new Map<string, number[]>();
+  for (const pt of points) {
+    const m = /^(\d{4})-(\d{2})$/.exec(pt.period);
+    if (!m) continue;
+    const q = Math.ceil(Number(m[2]) / 3);
+    const key = `${m[1]}-Q${q}`;
+    const list = buckets.get(key) ?? [];
+    list.push(pt.value);
+    buckets.set(key, list);
+  }
+  const out: DataPoint[] = [];
+  for (const [period, vals] of buckets.entries()) {
+    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+    out.push({ period, value: Number(avg.toFixed(3)) });
+  }
+  return out.sort((a, b) => a.period.localeCompare(b.period));
+}
+
+function detectFreq(points: readonly DataPoint[]): 'M' | 'Q' | 'A' | 'unknown' {
+  const sample = points[0]?.period ?? '';
+  if (/^\d{4}-\d{2}$/.test(sample)) return 'M';
+  if (/^\d{4}-Q[1-4]$/.test(sample)) return 'Q';
+  if (/^\d{4}$/.test(sample)) return 'A';
+  return 'unknown';
 }
 
 export function computePearsonCorrelation(
@@ -119,13 +190,27 @@ export function computePearsonCorrelation(
   seriesB: readonly DataPoint[],
   fromPeriod?: string
 ): CorrelationResult | null {
+  let aPts = filterPointsFrom(seriesA, fromPeriod).filter((p) => !p.isForecast);
+  let bPts = filterPointsFrom(seriesB, fromPeriod).filter((p) => !p.isForecast);
+  let alignment: CorrelationResult['alignment'] = 'exact';
+
+  const freqA = detectFreq(aPts);
+  const freqB = detectFreq(bPts);
+  if (freqA === 'Q' && freqB === 'M') {
+    bPts = aggregateMonthlyToQuarterly(bPts);
+    alignment = 'monthly_to_quarterly';
+  } else if (freqA === 'M' && freqB === 'Q') {
+    aPts = aggregateMonthlyToQuarterly(aPts);
+    alignment = 'monthly_to_quarterly';
+  }
+
   const mapB = new Map<string, number>();
-  for (const pt of filterPointsFrom(seriesB, fromPeriod)) {
+  for (const pt of bPts) {
     mapB.set(pt.period, pt.value);
   }
 
   const pairs: Array<[number, number]> = [];
-  for (const pt of filterPointsFrom(seriesA, fromPeriod)) {
+  for (const pt of aPts) {
     const bVal = mapB.get(pt.period);
     if (bVal !== undefined) {
       pairs.push([pt.value, bVal]);
@@ -160,7 +245,7 @@ export function computePearsonCorrelation(
   else if (r <= -0.7) strength = 'strong_negative';
   else if (r <= -0.35) strength = 'moderate_negative';
 
-  return { overlapCount: n, pearsonR: r, strength };
+  return { overlapCount: n, pearsonR: r, strength, alignment };
 }
 
 export interface PlainLanguageInsight {
@@ -209,15 +294,22 @@ export function generatePlainLanguageInsights(params: {
     );
     const highest = sortedLatest[0];
     const lowest = sortedLatest[sortedLatest.length - 1];
-    const spread = highest.stats.latest.value - lowest.stats.latest.value;
+    const spread = Math.abs(highest.stats.latest.value - lowest.stats.latest.value);
 
-    const periodLabel = formatPeriodLabel(highest.stats.latest.period, locale);
+    const samePeriod = highest.stats.latest.period === lowest.stats.latest.period;
+    const hiPeriod = formatPeriodLabel(highest.stats.latest.period, locale);
+    const loPeriod = formatPeriodLabel(lowest.stats.latest.period, locale);
+    const spreadText = formatSignedDelta(spread, indicator.unit, locale).replace(/^\+/, '');
+
     insights.push({
       kind: 'spread',
-      text:
-        locale === 'de'
-          ? `Aktueller Stand (${periodLabel}): ${getGeoLabel(highest.geo, locale)} liegt mit ${formatUnitValue(highest.stats.latest.value, indicator.unit, locale)} am höchsten, ${getGeoLabel(lowest.geo, locale)} mit ${formatUnitValue(lowest.stats.latest.value, indicator.unit, locale)} am niedrigsten (Spanne: ${formatSignedDelta(spread, indicator.unit, locale).replace(/^\+/, '')}).`
-          : `Latest reading (${periodLabel}): ${getGeoLabel(highest.geo, locale)} is highest at ${formatUnitValue(highest.stats.latest.value, indicator.unit, locale)} and ${getGeoLabel(lowest.geo, locale)} is lowest at ${formatUnitValue(lowest.stats.latest.value, indicator.unit, locale)} (spread: ${formatSignedDelta(spread, indicator.unit, locale).replace(/^\+/, '')}).`,
+      text: samePeriod
+        ? locale === 'de'
+          ? `Aktueller Stand (${hiPeriod}): ${getGeoLabel(highest.geo, locale)} liegt mit ${formatUnitValue(highest.stats.latest.value, indicator.unit, locale)} am höchsten, ${getGeoLabel(lowest.geo, locale)} mit ${formatUnitValue(lowest.stats.latest.value, indicator.unit, locale)} am niedrigsten (Spanne: ${spreadText}).`
+          : `Latest reading (${hiPeriod}): ${getGeoLabel(highest.geo, locale)} is highest at ${formatUnitValue(highest.stats.latest.value, indicator.unit, locale)} and ${getGeoLabel(lowest.geo, locale)} is lowest at ${formatUnitValue(lowest.stats.latest.value, indicator.unit, locale)} (spread: ${spreadText}).`
+        : locale === 'de'
+          ? `Aktueller Stand: ${getGeoLabel(highest.geo, locale)} liegt am höchsten (${formatUnitValue(highest.stats.latest.value, indicator.unit, locale)}, ${hiPeriod}), ${getGeoLabel(lowest.geo, locale)} am niedrigsten (${formatUnitValue(lowest.stats.latest.value, indicator.unit, locale)}, ${loPeriod}; Spanne: ${spreadText}).`
+          : `Latest readings: ${getGeoLabel(highest.geo, locale)} is highest (${formatUnitValue(highest.stats.latest.value, indicator.unit, locale)}, ${hiPeriod}) and ${getGeoLabel(lowest.geo, locale)} is lowest (${formatUnitValue(lowest.stats.latest.value, indicator.unit, locale)}, ${loPeriod}; spread: ${spreadText}).`,
     });
   } else {
     const only = statsByGeo[0];
@@ -230,19 +322,21 @@ export function generatePlainLanguageInsights(params: {
     });
   }
 
-  // 2. Peak & pullback since fromPeriod (for primary focus country)
+  // 2. Peak & pullback since fromPeriod (strictly realized actuals; no double negative!)
   const focus = statsByGeo[0];
-  if (Math.abs(focus.stats.deltaFromPeak) >= 0.3) {
+  const pullbackMag = Math.abs(focus.stats.deltaFromPeak);
+  if (pullbackMag >= 0.3) {
     const peakIsYearOnly = /^\d{4}$/.test(focus.stats.max.period);
     const peakPeriodDe = peakIsYearOnly
       ? `im Jahr ${focus.stats.max.period}`
       : `im ${formatPeriodLabel(focus.stats.max.period, locale)}`;
+    const pullbackStr = formatSignedDelta(pullbackMag, indicator.unit, locale).replace(/^\+/, '');
     insights.push({
       kind: 'trend',
       text:
         locale === 'de'
-          ? `Höchststand seit ${fromPeriod}: ${getGeoLabel(focus.geo, locale)} erreichte ${formatUnitValue(focus.stats.max.value, indicator.unit, locale)} ${peakPeriodDe} und liegt heute ${formatSignedDelta(focus.stats.deltaFromPeak, indicator.unit, locale)} darunter.`
-          : `Peak since ${fromPeriod}: ${getGeoLabel(focus.geo, locale)} peaked at ${formatUnitValue(focus.stats.max.value, indicator.unit, locale)} in ${formatPeriodLabel(focus.stats.max.period, locale)} and is now ${formatSignedDelta(focus.stats.deltaFromPeak, indicator.unit, locale)} below that high.`,
+          ? `Höchststand seit ${fromPeriod}: ${getGeoLabel(focus.geo, locale)} erreichte ${formatUnitValue(focus.stats.max.value, indicator.unit, locale)} ${peakPeriodDe} und liegt heute ${pullbackStr} darunter.`
+          : `Peak since ${fromPeriod}: ${getGeoLabel(focus.geo, locale)} peaked at ${formatUnitValue(focus.stats.max.value, indicator.unit, locale)} in ${formatPeriodLabel(focus.stats.max.period, locale)} and is now ${pullbackStr} below that high.`,
     });
   }
 
@@ -253,8 +347,13 @@ export function generatePlainLanguageInsights(params: {
     (overlayIndicator.id === 'ecb_dfr' || overlayIndicator.id === 'ecb_mrr') &&
     overlayDataset
   ) {
-    const ratePoints = overlayDataset.series['EA20'] ?? Object.values(overlayDataset.series)[0];
-    const refGeo = statsByGeo.find((s) => s.geo === 'EA20') ?? statsByGeo[0];
+    const ratePoints =
+      overlayDataset.series[EURO_AREA_CODE] ??
+      overlayDataset.series.EA20 ??
+      Object.values(overlayDataset.series)[0];
+    const refGeo =
+      statsByGeo.find((s) => s.geo === EURO_AREA_CODE || s.geo === 'EA20') ??
+      statsByGeo[0];
     if (ratePoints && refGeo) {
       const realSeries = computeRealInterestRateSeries(
         ratePoints,
@@ -285,9 +384,9 @@ export function generatePlainLanguageInsights(params: {
       }
     }
   } else if (overlayIndicator && overlayDataset) {
-    // Generic overlay comparison (e.g., German mortgages vs ECB DFR or 10Y Bund)
-    const overlayGeoKey =
-      overlayDataset.series[focus.geo] ? focus.geo : Object.keys(overlayDataset.series)[0];
+    const overlayGeoKey = overlayDataset.series[focus.geo]
+      ? focus.geo
+      : Object.keys(overlayDataset.series)[0];
     const overlayPts = overlayGeoKey ? overlayDataset.series[overlayGeoKey] : undefined;
     if (overlayPts && overlayPts.length > 0) {
       const ovStats = computeSeriesStats(overlayPts, fromPeriod);

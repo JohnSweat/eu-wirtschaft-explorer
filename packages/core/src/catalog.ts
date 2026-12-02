@@ -44,7 +44,7 @@ export const DATA_SOURCES: readonly DataSourceMeta[] = [
     wave: 1,
     name: { de: 'AMECO / EU-Kommission (DG ECFIN)', en: 'AMECO / European Commission (DG ECFIN)' },
     shortName: 'AMECO',
-    protocol: 'SDMX 2.1 (via EZB AME / Redisstat)',
+    protocol: 'SDMX 2.1 (ECB AME / Redisstat)',
     auth: { de: 'Kein API-Key nötig', en: 'No API key required' },
     docsUrl: 'https://economy-finance.ec.europa.eu/economic-research-and-databases/economic-databases/ameco-database/bulk-downloads-and-api-access_en',
     description: {
@@ -122,7 +122,7 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     isForecastCapable: false,
     isOverlayFriendly: true,
     higherIsBetter: false,
-    defaultGeo: ['AT', 'DE', 'ES', 'EA20'],
+    defaultGeo: ['AT', 'DE', 'ES', 'EA21'],
     title: { de: 'Inflation (HVPI, Gesamtindex)', en: 'Inflation (HICP, All-Items)' },
     shortTitle: { de: 'Inflation (HVPI)', en: 'Inflation (HICP)' },
     shortExplanation: {
@@ -157,7 +157,7 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     isForecastCapable: false,
     isOverlayFriendly: true,
     higherIsBetter: null,
-    defaultGeo: ['EA20'],
+    defaultGeo: ['EA21'],
     title: { de: 'EZB-Leitzins (Einlagefazilität)', en: 'ECB Policy Rate (Deposit Facility)' },
     shortTitle: { de: 'EZB-Leitzins (DFR)', en: 'ECB Deposit Rate' },
     shortExplanation: {
@@ -192,7 +192,7 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     isForecastCapable: false,
     isOverlayFriendly: true,
     higherIsBetter: null,
-    defaultGeo: ['EA20'],
+    defaultGeo: ['EA21'],
     title: { de: 'EZB-Hauptrefinanzierungssatz', en: 'ECB Main Refinancing Rate' },
     shortTitle: { de: 'EZB-Refinanzierung', en: 'ECB MRO Rate' },
     shortExplanation: {
@@ -225,7 +225,7 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     isForecastCapable: false,
     isOverlayFriendly: true,
     higherIsBetter: true,
-    defaultGeo: ['DE', 'AT', 'ES', 'FR', 'EA20'],
+    defaultGeo: ['DE', 'AT', 'ES', 'FR', 'EA21'],
     title: { de: 'Reales BIP-Wachstum (Quartal)', en: 'Real GDP Growth (Quarterly)' },
     shortTitle: { de: 'BIP-Wachstum (real)', en: 'Real GDP Growth' },
     shortExplanation: {
@@ -354,8 +354,8 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     frequency: 'M',
     unit: 'pct',
     unitLabel: { de: '% p.a.', en: '% p.a.' },
-    datasetCode: 'IRS/M.{geo}.L.L40.CI.0000.EUR.N.Z',
-    apiEndpointHint: 'ECB /service/data/IRS/M.{geo}.L.L40.CI.0000.EUR.N.Z',
+    datasetCode: 'IRS/M.{geo}.L.L40.CI.0000..N.Z',
+    apiEndpointHint: 'ECB /service/data/IRS/M.{geo}.L.L40.CI.0000..N.Z',
     sourceUrl: 'https://data.ecb.europa.eu/data/datasets/IRS',
     isRegional: false,
     isForecastCapable: false,
@@ -394,7 +394,7 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     isForecastCapable: false,
     isOverlayFriendly: true,
     higherIsBetter: null,
-    defaultGeo: ['EA20'],
+    defaultGeo: ['EA21'],
     title: { de: 'Wechselkurs EUR / USD', en: 'EUR / USD Exchange Rate' },
     shortTitle: { de: 'EUR/USD Kurs', en: 'EUR/USD Rate' },
     shortExplanation: {
@@ -429,7 +429,7 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     isForecastCapable: true,
     isOverlayFriendly: false,
     higherIsBetter: true,
-    defaultGeo: ['DE', 'AT', 'ES', 'FR', 'PL', 'EA20'],
+    defaultGeo: ['DE', 'AT', 'ES', 'FR', 'PL', 'EA21'],
     title: { de: 'BIP-Wachstum & EU-Prognose (AMECO)', en: 'GDP Growth & EU Forecast (AMECO)' },
     shortTitle: { de: 'BIP-Prognose (AMECO)', en: 'GDP Forecast' },
     shortExplanation: {
@@ -464,7 +464,7 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     isForecastCapable: true,
     isOverlayFriendly: false,
     higherIsBetter: false,
-    defaultGeo: ['DE', 'AT', 'ES', 'FR', 'PL', 'EA20'],
+    defaultGeo: ['DE', 'AT', 'ES', 'FR', 'PL', 'EA21'],
     title: { de: 'Arbeitslosenquote & EU-Prognose (AMECO)', en: 'Unemployment & EU Forecast (AMECO)' },
     shortTitle: { de: 'Arbeitsmarkt-Prognose', en: 'Unemployment Forecast' },
     shortExplanation: {
@@ -497,7 +497,7 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     isForecastCapable: true,
     isOverlayFriendly: false,
     higherIsBetter: false,
-    defaultGeo: ['DE', 'AT', 'FR', 'IT', 'ES', 'EA20'],
+    defaultGeo: ['DE', 'AT', 'FR', 'IT', 'ES', 'EA21'],
     title: { de: 'Staatsschuldenquote & Prognose (AMECO)', en: 'Public Debt Ratio & Forecast (AMECO)' },
     shortTitle: { de: 'Staatsschulden (% BIP)', en: 'Public Debt (% GDP)' },
     shortExplanation: {
@@ -532,7 +532,7 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     isForecastCapable: true,
     isOverlayFriendly: false,
     higherIsBetter: true,
-    defaultGeo: ['DE', 'AT', 'FR', 'IT', 'ES', 'EA20'],
+    defaultGeo: ['DE', 'AT', 'FR', 'IT', 'ES', 'EA21'],
     title: { de: 'Haushaltssaldo / Defizit & Prognose (AMECO)', en: 'Fiscal Balance / Deficit & Forecast (AMECO)' },
     shortTitle: { de: 'Haushaltssaldo (% BIP)', en: 'Fiscal Balance (% GDP)' },
     shortExplanation: {
@@ -663,8 +663,8 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     frequency: 'M',
     unit: 'pct',
     unitLabel: { de: '% zum Vorjahr (DE)', en: '% YoY (DE)' },
-    datasetCode: '61111-0004',
-    apiEndpointHint: 'Destatis GENESIS REST v5.1 /data/tablefile (61111-0004)',
+    datasetCode: '61111-0002',
+    apiEndpointHint: 'Destatis GENESIS REST v5.1 /data/tablefile (61111-0002)',
     sourceUrl: 'https://www.destatis.de/DE/Service/OpenData/genesis-api-webservice-oberflaeche.html',
     isRegional: false,
     isForecastCapable: false,

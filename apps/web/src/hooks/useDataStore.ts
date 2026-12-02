@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type {
   DataManifest,
   IndicatorDataset,
@@ -79,9 +79,11 @@ export function useTimeSeriesDatasets(indicatorIds: readonly (string | null | un
       missing.map(async (id) => {
         try {
           const ds = await fetchJson<IndicatorDataset>(`indicators/${id}.json`);
-          tsCache.set(id, ds);
+          if (ds && typeof ds === 'object' && 'series' in ds) {
+            tsCache.set(id, ds);
+          }
         } catch {
-          // Dataset may belong to Wave 2 and not exist yet
+          // Dataset may not be generated yet (e.g. optional secret connector)
         }
       })
     ).then(() => {
@@ -104,31 +106,39 @@ export function useTimeSeriesDatasets(indicatorIds: readonly (string | null | un
 }
 
 export function useRegionalDataset(indicatorId: string | null) {
-  const [dataset, setDataset] = useState<RegionalDataset | null>(() =>
-    indicatorId ? regionalCache.get(indicatorId) ?? null : null
-  );
-  const [loading, setLoading] = useState(false);
+  const [state, setState] = useState<{
+    id: string | null;
+    data: RegionalDataset | null;
+    loading: boolean;
+  }>(() => ({
+    id: indicatorId && regionalCache.has(indicatorId) ? indicatorId : null,
+    data: indicatorId ? regionalCache.get(indicatorId) ?? null : null,
+    loading: Boolean(indicatorId && !regionalCache.has(indicatorId)),
+  }));
 
   useEffect(() => {
-    if (!indicatorId) return;
+    if (!indicatorId) {
+      setState({ id: null, data: null, loading: false });
+      return;
+    }
     const cached = regionalCache.get(indicatorId);
     if (cached) {
-      setDataset(cached);
+      setState({ id: indicatorId, data: cached, loading: false });
       return;
     }
 
     let active = true;
-    setLoading(true);
+    setState({ id: null, data: null, loading: true });
+
     fetchJson<RegionalDataset>(`indicators/${indicatorId}.json`)
       .then((ds) => {
         regionalCache.set(indicatorId, ds);
         if (active) {
-          setDataset(ds);
-          setLoading(false);
+          setState({ id: indicatorId, data: ds, loading: false });
         }
       })
       .catch(() => {
-        if (active) setLoading(false);
+        if (active) setState({ id: null, data: null, loading: false });
       });
 
     return () => {
@@ -136,31 +146,68 @@ export function useRegionalDataset(indicatorId: string | null) {
     };
   }, [indicatorId]);
 
-  return { dataset, loading };
+  return {
+    dataset: state.id === indicatorId ? state.data : null,
+    loadedId: state.id,
+    loading: state.loading,
+  };
 }
 
 export function useGeoJson(mapKey: 'eu-nuts0' | 'eu-nuts2') {
-  const [geoJson, setGeoJson] = useState<unknown>(() => geoCache.get(mapKey) ?? null);
-  const [loading, setLoading] = useState(false);
-
-  const load = useCallback(async () => {
-    if (geoCache.has(mapKey)) {
-      setGeoJson(geoCache.get(mapKey));
-      return;
-    }
-    setLoading(true);
-    try {
-      const json = await fetchJson<unknown>(`geo/${mapKey}.json`);
-      geoCache.set(mapKey, json);
-      setGeoJson(json);
-    } finally {
-      setLoading(false);
-    }
-  }, [mapKey]);
+  const [state, setState] = useState<{
+    key: 'eu-nuts0' | 'eu-nuts2' | null;
+    data: unknown;
+    loading: boolean;
+    error: string | null;
+  }>(() => ({
+    key: geoCache.has(mapKey) ? mapKey : null,
+    data: geoCache.get(mapKey) ?? null,
+    loading: !geoCache.has(mapKey),
+    error: null,
+  }));
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (geoCache.has(mapKey)) {
+      setState({
+        key: mapKey,
+        data: geoCache.get(mapKey),
+        loading: false,
+        error: null,
+      });
+      return;
+    }
 
-  return { geoJson, loading };
+    let active = true;
+    setState({ key: null, data: null, loading: true, error: null });
+
+    fetchJson<unknown>(`geo/${mapKey}.json`)
+      .then((json) => {
+        geoCache.set(mapKey, json);
+        if (active) {
+          setState({ key: mapKey, data: json, loading: false, error: null });
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setState({
+            key: null,
+            data: null,
+            loading: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [mapKey]);
+
+  // Never leak stale GeoJSON from a previous mapKey!
+  return {
+    geoJson: state.key === mapKey ? state.data : null,
+    loadedKey: state.key,
+    loading: state.loading || state.key !== mapKey,
+    error: state.error,
+  };
 }

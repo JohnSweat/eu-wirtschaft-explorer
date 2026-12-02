@@ -1,5 +1,7 @@
+import { useRef } from 'react';
 import { RotateCcw } from 'lucide-react';
 import {
+  EURO_AREA_CODE,
   GEO_ENTITIES,
   GEO_PRESETS,
   getGeoLabel,
@@ -12,19 +14,29 @@ import { SERIES_COLORS } from '../constants/colors';
 
 interface QueryBuilderBarProps {
   state: WorkbenchState;
+  activeGeos: string[];
   availableGeos: string[];
   onChange: (patch: Partial<WorkbenchState>) => void;
   lang: Locale;
 }
 
-const START_YEARS = ['2015', '2018', '2019', '2020', '2021', '2022', '2023', '2024'];
+const BASE_START_YEARS = ['2015', '2018', '2019', '2020', '2021', '2022', '2023', '2024', '2025'];
 
 export function QueryBuilderBar({
   state,
+  activeGeos,
   availableGeos,
   onChange,
   lang,
 }: QueryBuilderBarProps) {
+  // Preserve multi-country selection when briefly inspecting a single-geo benchmark (e.g. ecb_dfr or de_mortgage_10y)
+  const lastMultiGeosRef = useRef<string[]>(
+    state.geo.length > 1 ? state.geo : ['AT', 'DE', 'ES', EURO_AREA_CODE]
+  );
+  if (availableGeos.length > 1 && activeGeos.length > 1) {
+    lastMultiGeosRef.current = activeGeos;
+  }
+
   const timeSeriesIndicators = getWave1TimeSeriesIndicators().filter(
     (i) => !i.isForecastCapable
   );
@@ -32,19 +44,24 @@ export function QueryBuilderBar({
     (i) => i.isOverlayFriendly && i.id !== state.indicator
   );
 
+  const isSingleGeoIndicator = availableGeos.length === 1;
   const selectableGeos = GEO_ENTITIES.filter(
     (g) => availableGeos.length === 0 || availableGeos.includes(g.code)
   );
-  const addableGeos = selectableGeos.filter((g) => !state.geo.includes(g.code));
+  const addableGeos = selectableGeos.filter((g) => !activeGeos.includes(g.code));
+
+  const startYearOptions = BASE_START_YEARS.includes(state.from)
+    ? BASE_START_YEARS
+    : [...BASE_START_YEARS, state.from].sort();
 
   const handleAddGeo = (code: string) => {
-    if (!code || state.geo.includes(code)) return;
-    onChange({ geo: [...state.geo, code].slice(0, 7) });
+    if (!code || activeGeos.includes(code)) return;
+    onChange({ geo: [...activeGeos, code].slice(0, 7) });
   };
 
   const handleRemoveGeo = (code: string) => {
-    if (state.geo.length <= 1) return;
-    onChange({ geo: state.geo.filter((g) => g !== code) });
+    if (activeGeos.length <= 1) return;
+    onChange({ geo: activeGeos.filter((g) => g !== code) });
   };
 
   return (
@@ -63,15 +80,19 @@ export function QueryBuilderBar({
           onChange={(e) => {
             const nextInd = timeSeriesIndicators.find((i) => i.id === e.target.value);
             if (!nextInd) return;
+            const nextIsSingle = nextInd.defaultGeo.length === 1;
+            const nextGeos = nextIsSingle
+              ? nextInd.defaultGeo
+              : isSingleGeoIndicator
+                ? lastMultiGeosRef.current
+                : activeGeos.length > 0
+                  ? activeGeos
+                  : nextInd.defaultGeo;
+
             onChange({
               indicator: nextInd.id,
               overlay: state.overlay === nextInd.id ? null : state.overlay,
-              geo:
-                nextInd.defaultGeo.length === 1
-                  ? nextInd.defaultGeo
-                  : state.geo.length === 1 && !nextInd.defaultGeo.includes(state.geo[0])
-                    ? nextInd.defaultGeo
-                    : state.geo,
+              geo: nextGeos,
             });
           }}
         >
@@ -85,7 +106,7 @@ export function QueryBuilderBar({
         <span className="sentence-word">{lang === 'de' ? 'für' : 'for'}</span>
 
         <div className="geo-chips-wrap">
-          {state.geo.map((code, idx) => (
+          {activeGeos.map((code, idx) => (
             <span key={code} className="geo-chip">
               <span
                 className="geo-chip-dot"
@@ -94,10 +115,10 @@ export function QueryBuilderBar({
               <span>
                 {code} · {getGeoLabel(code, lang)}
               </span>
-              {state.geo.length > 1 && (
+              {!isSingleGeoIndicator && activeGeos.length > 1 && (
                 <button
                   type="button"
-                  aria-label={`Remove ${code}`}
+                  aria-label={lang === 'de' ? `${code} entfernen` : `Remove ${code}`}
                   onClick={() => handleRemoveGeo(code)}
                 >
                   ×
@@ -106,7 +127,7 @@ export function QueryBuilderBar({
             </span>
           ))}
 
-          {addableGeos.length > 0 && state.geo.length < 7 && (
+          {!isSingleGeoIndicator && addableGeos.length > 0 && activeGeos.length < 7 && (
             <select
               id="builder-add-geo"
               className="terminal-select"
@@ -133,7 +154,7 @@ export function QueryBuilderBar({
           value={state.from}
           onChange={(e) => onChange({ from: e.target.value })}
         >
-          {START_YEARS.map((yr) => (
+          {startYearOptions.map((yr) => (
             <option key={yr} value={yr}>
               {yr}
             </option>
@@ -163,21 +184,37 @@ export function QueryBuilderBar({
       </div>
 
       <div className="presets-bar">
-        <div className="preset-group">
-          <span className="preset-label">
-            {lang === 'de' ? 'Länder-Sets:' : 'Country sets:'}
-          </span>
-          {GEO_PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              className="preset-btn"
-              onClick={() => onChange({ geo: preset.geos })}
-            >
-              {t(preset.label, lang)}
-            </button>
-          ))}
-        </div>
+        {isSingleGeoIndicator ? (
+          <div className="preset-group">
+            <span className="badge badge-muted">
+              {lang === 'de'
+                ? `Einzelreihe (${availableGeos[0]} · ${getGeoLabel(availableGeos[0], lang)}) — nutze das Overlay für Vergleiche`
+                : `Single-series benchmark (${availableGeos[0]} · ${getGeoLabel(availableGeos[0], lang)}) — use Overlay to compare`}
+            </span>
+          </div>
+        ) : (
+          <div className="preset-group">
+            <span className="preset-label">
+              {lang === 'de' ? 'Länder-Sets:' : 'Country sets:'}
+            </span>
+            {GEO_PRESETS.map((preset) => {
+              const validPresetGeos = preset.geos.filter(
+                (g) => availableGeos.length === 0 || availableGeos.includes(g)
+              );
+              if (validPresetGeos.length === 0) return null;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="preset-btn"
+                  onClick={() => onChange({ geo: validPresetGeos })}
+                >
+                  {t(preset.label, lang)}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <button
           id="builder-reset-btn"
@@ -187,13 +224,15 @@ export function QueryBuilderBar({
             onChange({
               indicator: 'hicp_inflation',
               overlay: 'ecb_dfr',
-              geo: ['AT', 'DE', 'ES', 'EA20'],
+              geo: ['AT', 'DE', 'ES', EURO_AREA_CODE],
               from: '2021',
             })
           }
         >
           <RotateCcw size={12} />
-          <span>{lang === 'de' ? 'Standard (AT/DE/ES vs. EZB)' : 'Reset (AT/DE/ES vs ECB)'}</span>
+          <span>
+            {lang === 'de' ? 'Standard (AT/DE/ES vs. EZB)' : 'Reset (AT/DE/ES vs ECB)'}
+          </span>
         </button>
       </div>
     </section>

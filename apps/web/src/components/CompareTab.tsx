@@ -1,4 +1,5 @@
 import {
+  EURO_AREA_CODE,
   computeRealInterestRateSeries,
   computeSeriesStats,
   formatPeriodLabel,
@@ -6,7 +7,9 @@ import {
   formatUnitValue,
   getGeoLabel,
   getIndicator,
+  getWave1TimeSeriesIndicators,
   t,
+  type DataManifest,
   type IndicatorDataset,
   type Locale,
   type WorkbenchState,
@@ -19,6 +22,7 @@ import { SERIES_COLORS } from '../constants/colors';
 interface CompareTabProps {
   state: WorkbenchState;
   datasets: Record<string, IndicatorDataset>;
+  manifest: DataManifest | null;
   lang: Locale;
   onChange: (patch: Partial<WorkbenchState>) => void;
   onOpenGlossaryTerm: (termId: string) => void;
@@ -27,38 +31,88 @@ interface CompareTabProps {
 export function CompareTab({
   state,
   datasets,
+  manifest,
   lang,
   onChange,
   onOpenGlossaryTerm,
 }: CompareTabProps) {
-  const indicator = getIndicator(state.indicator) ?? getIndicator('hicp_inflation')!;
+  const validCompareIds = new Set(
+    getWave1TimeSeriesIndicators()
+      .filter((i) => !i.isForecastCapable)
+      .map((i) => i.id)
+  );
+
+  // Coerce forecast/regional/unknown indicators cleanly so select, chart & table stay 100% in sync (W1-H6)
+  const requestedDef = getIndicator(state.indicator);
+  const isWave2Unavailable =
+    Boolean(requestedDef && requestedDef.wave === 2 && manifest && !manifest.datasets[requestedDef.id]);
+
+  const effectiveIndicatorId = validCompareIds.has(state.indicator)
+    ? state.indicator
+    : 'hicp_inflation';
+
+  const indicator = getIndicator(effectiveIndicatorId)!;
   const dataset = datasets[indicator.id];
-  const overlayIndicator = state.overlay ? getIndicator(state.overlay) ?? null : null;
+  const overlayIndicator =
+    state.overlay && validCompareIds.has(state.overlay) && state.overlay !== indicator.id
+      ? getIndicator(state.overlay) ?? null
+      : null;
   const overlayDataset = overlayIndicator ? datasets[overlayIndicator.id] ?? null : null;
 
   const availableGeos = dataset ? Object.keys(dataset.series) : [];
-  const activeGeos =
-    dataset && state.geo.some((g) => dataset.series[g])
+  const activeGeos = dataset
+    ? state.geo.filter((g) => dataset.series[g]).length > 0
       ? state.geo.filter((g) => dataset.series[g])
-      : availableGeos.slice(0, 4);
+      : indicator.defaultGeo.filter((g) => dataset.series[g]).length > 0
+        ? indicator.defaultGeo.filter((g) => dataset.series[g])
+        : availableGeos.slice(0, 4)
+    : state.geo;
+
+  const rateSeries =
+    overlayDataset?.series[EURO_AREA_CODE] ??
+    overlayDataset?.series.EA20 ??
+    (overlayDataset ? Object.values(overlayDataset.series)[0] : undefined);
 
   const showRealRateCol =
     indicator.id === 'hicp_inflation' &&
     overlayIndicator &&
     (overlayIndicator.id === 'ecb_dfr' || overlayIndicator.id === 'ecb_mrr') &&
-    Boolean(overlayDataset?.series.EA20);
+    Boolean(rateSeries);
+
+  const getDeltaColor = (delta: number): string => {
+    if (Math.abs(delta) < 0.05 || indicator.higherIsBetter === null) {
+      return 'var(--text-secondary)';
+    }
+    const isGood = indicator.higherIsBetter ? delta > 0 : delta < 0;
+    return isGood ? 'var(--accent-emerald)' : 'var(--accent-amber)';
+  };
 
   return (
     <>
+      {isWave2Unavailable && requestedDef && (
+        <div className="panel">
+          <div className="panel-body" style={{ color: 'var(--accent-amber)', fontSize: '13px' }}>
+            {lang === 'de'
+              ? `Hinweis: „${requestedDef.title.de}“ gehört zu Welle 2 und ist im aktuellen Snapshot noch nicht aktiviert – es wird stattdessen „${indicator.title.de}“ angezeigt.`
+              : `Note: “${requestedDef.title.en}” is a Wave 2 indicator not yet active in the current snapshot — showing “${indicator.title.en}” instead.`}
+          </div>
+        </div>
+      )}
+
       <QueryBuilderBar
-        state={{ ...state, indicator: indicator.id }}
+        state={{
+          ...state,
+          indicator: indicator.id,
+          overlay: overlayIndicator?.id ?? null,
+        }}
+        activeGeos={activeGeos}
         availableGeos={availableGeos}
         onChange={onChange}
         lang={lang}
       />
 
       <div className="workbench-grid">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
           <section className="panel">
             <div className="panel-header">
               <div className="panel-title-group">
@@ -129,12 +183,8 @@ export function CompareTab({
                       if (!stats) return null;
 
                       let realVal: number | null = null;
-                      if (showRealRateCol && overlayDataset?.series.EA20) {
-                        const rr = computeRealInterestRateSeries(
-                          overlayDataset.series.EA20,
-                          pts,
-                          state.from
-                        );
+                      if (showRealRateCol && rateSeries) {
+                        const rr = computeRealInterestRateSeries(rateSeries, pts, state.from);
                         realVal = rr.length > 0 ? rr[rr.length - 1].realRate : null;
                       }
 
@@ -154,7 +204,9 @@ export function CompareTab({
                             <strong className="mono">{geo}</strong> · {getGeoLabel(geo, lang)}
                           </td>
                           <td className="num">
-                            <strong>{formatUnitValue(stats.latest.value, indicator.unit, lang)}</strong>
+                            <strong>
+                              {formatUnitValue(stats.latest.value, indicator.unit, lang)}
+                            </strong>
                           </td>
                           <td className="mono" style={{ color: 'var(--text-muted)' }}>
                             {formatPeriodLabel(stats.latest.period, lang)}
@@ -162,7 +214,7 @@ export function CompareTab({
                           <td className="num">
                             {formatUnitValue(stats.max.value, indicator.unit, lang)}{' '}
                             <span style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
-                              ({stats.max.period})
+                              ({formatPeriodLabel(stats.max.period, lang)})
                             </span>
                           </td>
                           <td className="num">
@@ -170,12 +222,7 @@ export function CompareTab({
                           </td>
                           <td
                             className="num"
-                            style={{
-                              color:
-                                stats.deltaFromStart > 0
-                                  ? 'var(--accent-amber)'
-                                  : 'var(--accent-emerald)',
-                            }}
+                            style={{ color: getDeltaColor(stats.deltaFromStart) }}
                           >
                             {formatSignedDelta(stats.deltaFromStart, indicator.unit, lang)}
                           </td>

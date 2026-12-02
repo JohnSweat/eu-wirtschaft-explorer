@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
   DATA_SOURCES,
+  EURO_AREA_CODE,
   GLOSSARY_ENTRIES,
   INDICATOR_CATALOG,
   buildWorkbenchUrl,
@@ -17,6 +18,10 @@ import {
   type Locale,
 } from '@eu-wirtschaft/core';
 import type { HybridDataStore } from './data-store.js';
+
+function dedupe(items: readonly string[]): string[] {
+  return Array.from(new Set(items));
+}
 
 export function registerEuWirtschaftCapabilities(
   server: McpServer,
@@ -76,15 +81,21 @@ export function registerEuWirtschaftCapabilities(
 
   server.tool(
     'query_series',
-    'Query EU economic time-series observations for an indicator and countries (reads fast local JSON snapshots by default, with optional live API refresh from Eurostat/ECB/Bundesbank/AMECO).',
+    'Query EU economic time-series or NUTS-2 regional observations for an indicator and countries/regions (reads fast local JSON snapshots by default, with optional live API refresh from Eurostat/ECB/Bundesbank/AMECO).',
     {
-      indicatorId: z.string().describe('Indicator ID from list_indicators, e.g. hicp_inflation, ecb_dfr, de_mortgage_10y, ameco_gdp_growth'),
-      geos: z.array(z.string()).default(['AT', 'DE', 'ES', 'EA20']).describe('ISO-2 country codes or aggregates (EA20, EU27)'),
-      fromPeriod: z.string().default('2021').describe('Start year or period, e.g. 2021 or 2021-01'),
+      indicatorId: z
+        .string()
+        .describe('Indicator ID from list_indicators, e.g. hicp_inflation, ecb_dfr, de_mortgage_10y, ameco_gdp_growth, nuts2_gdp_per_capita'),
+      geos: z
+        .array(z.string())
+        .default(['AT', 'DE', 'ES', EURO_AREA_CODE])
+        .describe('ISO-2 country codes, Euro Area aggregate (EA21/EA20, EU27), or NUTS-2 region codes (e.g. DE21)'),
+      fromPeriod: z.string().default('2021').describe('Start year or period, e.g. 2021, 2021-01, or 2021-Q1'),
+      limit: z.number().int().min(1).max(300).default(50).describe('Max regions to return for regional NUTS-2 queries'),
       live: z.boolean().default(false).describe('Force live fetch directly from the official EU API instead of snapshot'),
       lang: z.enum(['de', 'en']).default('de'),
     },
-    async ({ indicatorId, geos, fromPeriod, live, lang }) => {
+    async ({ indicatorId, geos, fromPeriod, limit, live, lang }) => {
       const def = getIndicator(indicatorId);
       if (!def) {
         return {
@@ -92,6 +103,9 @@ export function registerEuWirtschaftCapabilities(
           content: [{ type: 'text', text: `Unknown indicatorId "${indicatorId}". Call list_indicators first.` }],
         };
       }
+
+      const normalizedGeos = dedupe(geos.map(normalizeGeoCode).filter(Boolean));
+
       if (def.isRegional) {
         const reg = await store.getRegional(indicatorId, { live });
         if (!reg) {
@@ -100,21 +114,57 @@ export function registerEuWirtschaftCapabilities(
             content: [{ type: 'text', text: `Regional dataset "${indicatorId}" unavailable.` }],
           };
         }
-        const normalizedCountries = new Set(geos.map(normalizeGeoCode));
-        const filtered = reg.dataset.regions
-          .filter((r) => normalizedCountries.size === 0 || normalizedCountries.has(r.countryCode))
-          .slice(0, 40);
+        const filterSet = new Set(normalizedGeos);
+        const matched =
+          filterSet.size === 0
+            ? reg.dataset.regions
+            : reg.dataset.regions.filter(
+                (r) => filterSet.has(r.countryCode) || filterSet.has(r.nutsId)
+              );
+
+        if (filterSet.size > 0 && matched.length === 0) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: `No NUTS-2 regions matched [${normalizedGeos.join(', ')}] in "${indicatorId}". Pass ISO-2 country codes (e.g. DE, AT) or NUTS-2 IDs (e.g. DE21, AT13).`,
+              },
+            ],
+          };
+        }
+
+        const returned = matched.slice(0, limit);
+        const singleCountry =
+          normalizedGeos.length === 1 && normalizedGeos[0].length === 2
+            ? normalizedGeos[0]
+            : 'ALL';
+
         return {
           content: [
             {
               type: 'text',
               text: JSON.stringify(
                 {
-                  indicator: { id: def.id, title: t(def.title, lang), source: def.source, datasetCode: def.datasetCode },
+                  indicator: {
+                    id: def.id,
+                    title: t(def.title, lang),
+                    source: def.source,
+                    datasetCode: def.datasetCode,
+                  },
                   origin: reg.origin,
+                  ...(reg.warning ? { warning: reg.warning } : {}),
                   latestPeriod: reg.dataset.latestPeriod,
-                  regions: filtered,
-                  workbenchUrl: buildWorkbenchUrl({ tab: 'map', mapMode: 'nuts2', mapIndicator: def.id, lang }),
+                  totalMatched: matched.length,
+                  returnedCount: returned.length,
+                  regions: returned,
+                  workbenchUrl: buildWorkbenchUrl({
+                    tab: 'map',
+                    mapMode: 'nuts2',
+                    mapIndicator: def.id,
+                    mapCountry: singleCountry,
+                    lang,
+                  }),
                 },
                 null,
                 2
@@ -124,8 +174,11 @@ export function registerEuWirtschaftCapabilities(
         };
       }
 
-      const normalizedGeos = geos.map(normalizeGeoCode);
-      const loaded = await store.getTimeSeries(indicatorId, { live, geos: normalizedGeos, fromPeriod });
+      const loaded = await store.getTimeSeries(indicatorId, {
+        live,
+        geos: normalizedGeos,
+        fromPeriod,
+      });
       if (!loaded) {
         return {
           isError: true,
@@ -134,12 +187,31 @@ export function registerEuWirtschaftCapabilities(
       }
 
       const availableGeos = Object.keys(loaded.dataset.series);
-      const effectiveGeos =
-        normalizedGeos.filter((g) => loaded.dataset.series[g]).length > 0
-          ? normalizedGeos.filter((g) => loaded.dataset.series[g])
-          : availableGeos.slice(0, 4);
+      const matchedGeos = normalizedGeos.filter((g) => loaded.dataset.series[g]);
+      const missingGeos = normalizedGeos.filter((g) => !loaded.dataset.series[g]);
 
-      const seriesOut: Record<string, { label: string; stats: ReturnType<typeof computeSeriesStats>; points: ReturnType<typeof filterPointsFrom> }> = {};
+      if (normalizedGeos.length > 0 && matchedGeos.length === 0) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: `None of the requested geos [${normalizedGeos.join(', ')}] exist in "${indicatorId}". Available geos: ${availableGeos.join(', ')}.`,
+            },
+          ],
+        };
+      }
+
+      const effectiveGeos = matchedGeos.length > 0 ? matchedGeos : availableGeos.slice(0, 4);
+
+      const seriesOut: Record<
+        string,
+        {
+          label: string;
+          stats: ReturnType<typeof computeSeriesStats>;
+          points: ReturnType<typeof filterPointsFrom>;
+        }
+      > = {};
       for (const g of effectiveGeos) {
         const pts = filterPointsFrom(loaded.dataset.series[g] ?? [], fromPeriod);
         seriesOut[g] = {
@@ -174,6 +246,8 @@ export function registerEuWirtschaftCapabilities(
                   explanation: t(def.shortExplanation, lang),
                 },
                 origin: loaded.origin,
+                ...(loaded.warning ? { warning: loaded.warning } : {}),
+                ...(missingGeos.length > 0 ? { missingGeos } : {}),
                 fetchedAt: loaded.dataset.fetchedAt,
                 series: seriesOut,
                 workbenchUrl,
@@ -192,8 +266,11 @@ export function registerEuWirtschaftCapabilities(
     'Rank and compare EU countries on an indicator with peak/trough stats, deterministic plain-language takeaways, optional overlay comparison, and a clickable Workbench deep-link.',
     {
       indicatorId: z.string().default('hicp_inflation'),
-      overlayIndicatorId: z.string().optional().describe('Optional second indicator to compare against, e.g. ecb_dfr or de_bund_10y'),
-      geos: z.array(z.string()).default(['AT', 'DE', 'ES', 'EA20']),
+      overlayIndicatorId: z
+        .string()
+        .optional()
+        .describe('Optional second time-series indicator to compare against, e.g. ecb_dfr or de_bund_10y'),
+      geos: z.array(z.string()).default(['AT', 'DE', 'ES', EURO_AREA_CODE]),
       fromPeriod: z.string().default('2021'),
       live: z.boolean().default(false),
       lang: z.enum(['de', 'en']).default('de'),
@@ -207,8 +284,29 @@ export function registerEuWirtschaftCapabilities(
         };
       }
 
-      const normalizedGeos = geos.map(normalizeGeoCode);
-      const loaded = await store.getTimeSeries(indicatorId, { live, geos: normalizedGeos, fromPeriod });
+      let overlayDef: ReturnType<typeof getIndicator> | null = null;
+      if (overlayIndicatorId) {
+        const candidate = getIndicator(overlayIndicatorId);
+        if (!candidate || candidate.isRegional) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: `Invalid overlayIndicatorId "${overlayIndicatorId}". Must be a non-regional time-series indicator from list_indicators.`,
+              },
+            ],
+          };
+        }
+        overlayDef = candidate;
+      }
+
+      const normalizedGeos = dedupe(geos.map(normalizeGeoCode).filter(Boolean));
+      const loaded = await store.getTimeSeries(indicatorId, {
+        live,
+        geos: normalizedGeos,
+        fromPeriod,
+      });
       if (!loaded) {
         return {
           isError: true,
@@ -216,13 +314,27 @@ export function registerEuWirtschaftCapabilities(
         };
       }
 
-      const overlayDef = overlayIndicatorId ? getIndicator(overlayIndicatorId) ?? null : null;
       const overlayLoaded = overlayDef
         ? await store.getTimeSeries(overlayDef.id, { live, fromPeriod })
         : null;
 
-      const ranking = normalizedGeos
-        .filter((g) => loaded.dataset.series[g])
+      const availableGeos = Object.keys(loaded.dataset.series);
+      const matchedGeos = normalizedGeos.filter((g) => loaded.dataset.series[g]);
+      const missingGeos = normalizedGeos.filter((g) => !loaded.dataset.series[g]);
+
+      if (matchedGeos.length === 0) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: `None of [${normalizedGeos.join(', ')}] have data in "${indicatorId}". Available geos: ${availableGeos.join(', ')}.`,
+            },
+          ],
+        };
+      }
+
+      const ranking = matchedGeos
         .map((g) => {
           const stats = computeSeriesStats(loaded.dataset.series[g], fromPeriod);
           return {
@@ -244,7 +356,7 @@ export function registerEuWirtschaftCapabilities(
       const insights = generatePlainLanguageInsights({
         indicator: def,
         dataset: loaded.dataset,
-        geos: normalizedGeos,
+        geos: matchedGeos,
         fromPeriod,
         locale: lang,
         overlayIndicator: overlayDef,
@@ -255,7 +367,7 @@ export function registerEuWirtschaftCapabilities(
         tab: def.isForecastCapable ? 'forecasts' : 'compare',
         indicator: def.id,
         overlay: overlayDef?.id ?? null,
-        geo: normalizedGeos,
+        geo: matchedGeos,
         from: fromPeriod.slice(0, 4),
         lang,
       });
@@ -269,6 +381,8 @@ export function registerEuWirtschaftCapabilities(
                 indicator: t(def.title, lang),
                 source: `${def.source} (${def.datasetCode})`,
                 origin: loaded.origin,
+                ...(loaded.warning ? { warning: loaded.warning } : {}),
+                ...(missingGeos.length > 0 ? { missingGeos } : {}),
                 ranking,
                 insights: insights.map((i) => i.text),
                 workbenchUrl,
@@ -284,10 +398,10 @@ export function registerEuWirtschaftCapabilities(
 
   server.tool(
     'compute_macro_stats',
-    'Compute specialized macro metrics: real interest rate (ECB policy rate minus HICP inflation), Pearson correlation between two indicators, or Maastricht fiscal threshold check (60% debt / -3% deficit).',
+    'Compute specialized macro metrics: real interest rate (ECB policy rate minus HICP inflation), Pearson correlation between two indicators (supports automatic monthly-to-quarterly alignment), or Maastricht fiscal threshold check (60% debt / -3% deficit, realized + 2028 forecast).',
     {
       mode: z.enum(['real_rate', 'correlation', 'maastricht_check']),
-      geo: z.string().default('DE').describe('Primary country code or EA20'),
+      geo: z.string().default('DE').describe('Primary country code or EA21/EA20'),
       indicatorA: z.string().default('de_mortgage_10y').describe('Used for correlation mode'),
       indicatorB: z.string().default('de_bund_10y').describe('Used for correlation mode'),
       fromPeriod: z.string().default('2021'),
@@ -302,17 +416,42 @@ export function registerEuWirtschaftCapabilities(
           store.getTimeSeries('ecb_dfr'),
         ]);
         if (!hicp || !ecb) {
-          return { isError: true, content: [{ type: 'text', text: 'Failed to load HICP or ECB DFR data.' }] };
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'Failed to load HICP or ECB DFR data.' }],
+          };
         }
         const infPts = hicp.dataset.series[targetGeo];
-        const ratePts = ecb.dataset.series.EA20;
+        const ratePts =
+          ecb.dataset.series[EURO_AREA_CODE] ?? Object.values(ecb.dataset.series)[0];
         if (!infPts || !ratePts) {
-          return { isError: true, content: [{ type: 'text', text: `No HICP data found for ${targetGeo}.` }] };
+          return {
+            isError: true,
+            content: [{ type: 'text', text: `No HICP inflation data found for "${targetGeo}".` }],
+          };
         }
         const realSeries = computeRealInterestRateSeries(ratePts, infPts, fromPeriod);
+        if (realSeries.length === 0) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: `No overlapping inflation and ECB policy rate periods for "${targetGeo}" from "${fromPeriod}".`,
+              },
+            ],
+          };
+        }
+
         const latest = realSeries[realSeries.length - 1];
-        const minReal = realSeries.reduce((m, p) => (p.realRate < m.realRate ? p : m), realSeries[0]);
-        const maxReal = realSeries.reduce((m, p) => (p.realRate > m.realRate ? p : m), realSeries[0]);
+        const minReal = realSeries.reduce(
+          (m, p) => (p.realRate < m.realRate ? p : m),
+          realSeries[0]
+        );
+        const maxReal = realSeries.reduce(
+          (m, p) => (p.realRate > m.realRate ? p : m),
+          realSeries[0]
+        );
 
         return {
           content: [
@@ -331,7 +470,7 @@ export function registerEuWirtschaftCapabilities(
                     tab: 'compare',
                     indicator: 'hicp_inflation',
                     overlay: 'ecb_dfr',
-                    geo: [targetGeo, 'EA20'],
+                    geo: dedupe([targetGeo, EURO_AREA_CODE]),
                     from: fromPeriod.slice(0, 4),
                     lang,
                   }),
@@ -345,16 +484,88 @@ export function registerEuWirtschaftCapabilities(
       }
 
       if (mode === 'correlation') {
+        const defA = getIndicator(indicatorA);
+        const defB = getIndicator(indicatorB);
+        if (!defA || defA.isRegional) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: `Invalid indicatorA "${indicatorA}". Must be a non-regional time-series indicator.`,
+              },
+            ],
+          };
+        }
+        if (!defB || defB.isRegional) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: `Invalid indicatorB "${indicatorB}". Must be a non-regional time-series indicator.`,
+              },
+            ],
+          };
+        }
+
         const [a, b] = await Promise.all([
-          store.getTimeSeries(indicatorA),
-          store.getTimeSeries(indicatorB),
+          store.getTimeSeries(defA.id),
+          store.getTimeSeries(defB.id),
         ]);
         if (!a || !b) {
-          return { isError: true, content: [{ type: 'text', text: 'Failed to load one or both indicators.' }] };
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'Failed to load one or both indicator datasets.' }],
+          };
         }
-        const ptsA = a.dataset.series[targetGeo] ?? Object.values(a.dataset.series)[0] ?? [];
-        const ptsB = b.dataset.series[targetGeo] ?? Object.values(b.dataset.series)[0] ?? [];
+
+        const resolveSeriesGeo = (
+          series: Record<string, { period: string; value: number }[]>,
+          indId: string
+        ): { resolvedGeo: string | null; note?: string } => {
+          if (series[targetGeo]) return { resolvedGeo: targetGeo };
+          const keys = Object.keys(series);
+          // Only allow automatic Euro Area benchmark fallback (e.g. ecb_dfr / eur_usd)
+          if (keys.length === 1 && keys[0] === EURO_AREA_CODE) {
+            return {
+              resolvedGeo: EURO_AREA_CODE,
+              note: `${indId} is a Euro Area-wide benchmark (${EURO_AREA_CODE}).`,
+            };
+          }
+          return { resolvedGeo: null };
+        };
+
+        const resA = resolveSeriesGeo(a.dataset.series, defA.id);
+        const resB = resolveSeriesGeo(b.dataset.series, defB.id);
+
+        if (!resA.resolvedGeo) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: `Indicator "${defA.id}" does not contain geo "${targetGeo}". Available geos: ${Object.keys(a.dataset.series).join(', ')}.`,
+              },
+            ],
+          };
+        }
+        if (!resB.resolvedGeo) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: `Indicator "${defB.id}" does not contain geo "${targetGeo}". Available geos: ${Object.keys(b.dataset.series).join(', ')}.`,
+              },
+            ],
+          };
+        }
+
+        const ptsA = a.dataset.series[resA.resolvedGeo] ?? [];
+        const ptsB = b.dataset.series[resB.resolvedGeo] ?? [];
         const corr = computePearsonCorrelation(ptsA, ptsB, fromPeriod);
+        const notes = [resA.note, resB.note].filter(Boolean);
 
         return {
           content: [
@@ -364,15 +575,25 @@ export function registerEuWirtschaftCapabilities(
                 {
                   mode,
                   geo: targetGeo,
-                  indicatorA,
-                  indicatorB,
+                  indicatorA: defA.id,
+                  indicatorB: defB.id,
+                  resolvedGeoA: resA.resolvedGeo,
+                  resolvedGeoB: resB.resolvedGeo,
+                  frequencyA: defA.frequency,
+                  frequencyB: defB.frequency,
                   fromPeriod,
                   correlation: corr,
+                  ...(!corr
+                    ? {
+                        reason: `Fewer than 3 overlapping observations between ${defA.id} (${defA.frequency}) and ${defB.id} (${defB.frequency}) since ${fromPeriod}.`,
+                      }
+                    : {}),
+                  ...(notes.length > 0 ? { notes } : {}),
                   workbenchUrl: buildWorkbenchUrl({
                     tab: 'compare',
-                    indicator: indicatorA,
-                    overlay: indicatorB,
-                    geo: [targetGeo],
+                    indicator: defA.id,
+                    overlay: defB.id,
+                    geo: [resA.resolvedGeo],
                     from: fromPeriod.slice(0, 4),
                     lang,
                   }),
@@ -391,12 +612,31 @@ export function registerEuWirtschaftCapabilities(
         store.getTimeSeries('ameco_fiscal_balance'),
       ]);
       if (!debt || !fiscal) {
-        return { isError: true, content: [{ type: 'text', text: 'Failed to load AMECO fiscal datasets.' }] };
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'Failed to load AMECO fiscal datasets.' }],
+        };
       }
       const debtPts = debt.dataset.series[targetGeo] ?? [];
       const fiscalPts = fiscal.dataset.series[targetGeo] ?? [];
-      const latestDebt = debtPts[debtPts.length - 1];
-      const latestFiscal = fiscalPts[fiscalPts.length - 1];
+      if (debtPts.length === 0 && fiscalPts.length === 0) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: `No AMECO fiscal data found for "${targetGeo}". Available geos: ${Object.keys(debt.dataset.series).join(', ')}.`,
+            },
+          ],
+        };
+      }
+
+      const debtActuals = debtPts.filter((p) => !p.isForecast);
+      const fiscalActuals = fiscalPts.filter((p) => !p.isForecast);
+      const latestActualDebt = debtActuals[debtActuals.length - 1] ?? null;
+      const latestActualFiscal = fiscalActuals[fiscalActuals.length - 1] ?? null;
+      const projectedDebt = debtPts[debtPts.length - 1] ?? null;
+      const projectedFiscal = fiscalPts[fiscalPts.length - 1] ?? null;
 
       return {
         content: [
@@ -408,17 +648,23 @@ export function registerEuWirtschaftCapabilities(
                 geo: targetGeo,
                 country: getGeoLabel(targetGeo, lang),
                 maastrichtRules: { maxDebtPctGdp: 60, minFiscalBalancePctGdp: -3 },
-                projectedDebt: latestDebt
-                  ? { ...latestDebt, exceeds60PctRule: latestDebt.value > 60 }
+                latestActualDebt: latestActualDebt
+                  ? { ...latestActualDebt, exceeds60PctRule: latestActualDebt.value > 60 }
                   : null,
-                projectedFiscalBalance: latestFiscal
-                  ? { ...latestFiscal, breachesMinus3PctRule: latestFiscal.value < -3 }
+                latestActualFiscalBalance: latestActualFiscal
+                  ? { ...latestActualFiscal, breachesMinus3PctRule: latestActualFiscal.value < -3 }
+                  : null,
+                projectedDebt: projectedDebt
+                  ? { ...projectedDebt, exceeds60PctRule: projectedDebt.value > 60 }
+                  : null,
+                projectedFiscalBalance: projectedFiscal
+                  ? { ...projectedFiscal, breachesMinus3PctRule: projectedFiscal.value < -3 }
                   : null,
                 workbenchUrl: buildWorkbenchUrl({
                   tab: 'forecasts',
                   indicator: 'ameco_debt_gdp',
                   overlay: null,
-                  geo: [targetGeo, 'DE', 'FR', 'IT', 'EA20'],
+                  geo: dedupe([targetGeo, 'DE', 'FR', 'IT', EURO_AREA_CODE]),
                   from: '2015',
                   lang,
                 }),
@@ -434,26 +680,28 @@ export function registerEuWirtschaftCapabilities(
 
   server.tool(
     'build_workbench_link',
-    'Generate a direct clickable GitHub Pages URL for eu-wirtschaft-explorer that preloads the exact tab, indicator, overlay, countries, start year, and language.',
+    'Generate a direct clickable GitHub Pages URL for eu-wirtschaft-explorer that preloads the exact tab, indicator, overlay, countries, start year, map country filter, and language.',
     {
       tab: z.enum(['overview', 'compare', 'map', 'forecasts', 'germany']).default('compare'),
       indicator: z.string().default('hicp_inflation'),
       overlay: z.string().nullable().default('ecb_dfr'),
-      geos: z.array(z.string()).default(['AT', 'DE', 'ES', 'EA20']),
+      geos: z.array(z.string()).default(['AT', 'DE', 'ES', EURO_AREA_CODE]),
       fromYear: z.string().default('2021'),
       mapMode: z.enum(['eu27', 'nuts2']).default('eu27'),
       mapIndicator: z.string().default('hicp_inflation'),
+      mapCountry: z.string().default('ALL'),
       lang: z.enum(['de', 'en']).default('de'),
     },
-    async ({ tab, indicator, overlay, geos, fromYear, mapMode, mapIndicator, lang }) => {
+    async ({ tab, indicator, overlay, geos, fromYear, mapMode, mapIndicator, mapCountry, lang }) => {
       const url = buildWorkbenchUrl({
         tab,
         indicator,
         overlay,
-        geo: geos.map(normalizeGeoCode),
+        geo: dedupe(geos.map(normalizeGeoCode).filter(Boolean)),
         from: fromYear,
         mapMode,
         mapIndicator,
+        mapCountry,
         lang,
       });
 
@@ -537,7 +785,7 @@ export function registerEuWirtschaftCapabilities(
     'inflation_rate_check',
     'Compare HICP inflation, ECB Deposit Facility Rate, and resulting real interest rates for EU countries since a given start year.',
     {
-      countries: z.string().default('AT,DE,ES,EA20').describe('Comma-separated ISO-2 codes'),
+      countries: z.string().default(`AT,DE,ES,${EURO_AREA_CODE}`).describe('Comma-separated ISO-2 codes'),
       fromYear: z.string().default('2021').describe('Start year'),
     },
     ({ countries, fromYear }) => ({
@@ -565,7 +813,7 @@ export function registerEuWirtschaftCapabilities(
           role: 'user',
           content: {
             type: 'text',
-            text: `Erstelle ein kompaktes, leicht verständliches Makro-Briefing für ${country} im Vergleich zur Eurozone (EA20). Frage dazu Inflation (hicp_inflation), BIP-Wachstum (gdp_growth_q), Arbeitslosigkeit (unemployment_m), EU-Prognosen bis 2028 (ameco_gdp_growth) sowie den Maastricht-Check (compute_macro_stats mode: "maastricht_check") ab und füge einen klickbaren Workbench-Link hinzu.`,
+            text: `Erstelle ein kompaktes, leicht verständliches Makro-Briefing für ${country} im Vergleich zur Eurozone (${EURO_AREA_CODE}). Frage dazu Inflation (hicp_inflation), BIP-Wachstum (gdp_growth_q), Arbeitslosigkeit (unemployment_m), EU-Prognosen bis 2028 (ameco_gdp_growth) sowie den Maastricht-Check (compute_macro_stats mode: "maastricht_check") ab und füge einen klickbaren Workbench-Link hinzu.`,
           },
         },
       ],
@@ -584,7 +832,7 @@ export function registerEuWirtschaftCapabilities(
           role: 'user',
           content: {
             type: 'text',
-            text: `Untersuche für Deutschland seit ${fromYear}, wie stark deutsche Bauzinsen (de_mortgage_10y) mit der 10-Jahres-Bundesanleihe (de_bund_10y) im Vergleich zum EZB-Leitzins (ecb_dfr) zusammenhängen. Berechne beide Korrelationen via compute_macro_stats (mode: "correlation"), erkläre den Unterschied laienverständlich und erzeuge den passenden Workbench-Link (tab: "germany").`,
+            text: `Untersuche für Deutschland seit ${fromYear}, wie stark deutsche Bauzinsen (de_mortgage_10y) mit der 10-Jahres-Bundesanleihe (de_bund_10y) im Vergleich zum EZB-Leitzins (ecb_dfr) zusammenhängen. Berechne beide Korrelationen via compute_macro_stats (mode: "correlation"), erkläre den Unterschied laienverständlich und erzeuge den passenden Workbench-Link (tab: "germany", fromYear: "${fromYear}").`,
           },
         },
       ],

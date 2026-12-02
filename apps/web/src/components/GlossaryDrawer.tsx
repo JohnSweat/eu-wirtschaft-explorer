@@ -19,6 +19,8 @@ export function GlossaryDrawer({
 
   useEffect(() => {
     if (!open) return;
+    // Always reset stale search text when reopening drawer (W1-M6)
+    setQuery('');
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -76,7 +78,7 @@ export function GlossaryDrawer({
             type="button"
             className="btn btn-ghost btn-xs"
             onClick={onClose}
-            aria-label="Close glossary"
+            aria-label={lang === 'de' ? 'Glossar schließen' : 'Close glossary'}
           >
             <X size={15} />
           </button>
@@ -97,20 +99,28 @@ export function GlossaryDrawer({
         </div>
 
         <div className="drawer-body">
-          {filtered.map((entry) => (
-            <article
-              key={entry.id}
-              id={`glossary-entry-${entry.id}`}
-              className={`glossary-card ${highlightId === entry.id ? 'highlighted' : ''}`}
-            >
-              <h3>{t(entry.term, lang)}</h3>
-              <p>{t(entry.summary, lang)}</p>
-              <div className="glossary-example">
-                <strong>{lang === 'de' ? 'Alltagsbeispiel: ' : 'Everyday example: '}</strong>
-                {t(entry.everydayExample, lang)}
-              </div>
-            </article>
-          ))}
+          {filtered.length === 0 ? (
+            <div className="loading-bar">
+              {lang === 'de'
+                ? `Kein Glossar-Eintrag für „${query}“ gefunden.`
+                : `No glossary entries found matching “${query}”.`}
+            </div>
+          ) : (
+            filtered.map((entry) => (
+              <article
+                key={entry.id}
+                id={`glossary-entry-${entry.id}`}
+                className={`glossary-card ${highlightId === entry.id ? 'highlighted' : ''}`}
+              >
+                <h3>{t(entry.term, lang)}</h3>
+                <p>{t(entry.summary, lang)}</p>
+                <div className="glossary-example">
+                  <strong>{lang === 'de' ? 'Alltagsbeispiel: ' : 'Everyday example: '}</strong>
+                  {t(entry.everydayExample, lang)}
+                </div>
+              </article>
+            ))
+          )}
         </div>
       </div>
     </div>

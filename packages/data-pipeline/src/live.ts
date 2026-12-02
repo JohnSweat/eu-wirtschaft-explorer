@@ -22,6 +22,27 @@ import {
   fetchBundesbankBund10y,
   fetchBundesbankMortgage10y,
 } from './connectors/bundesbank.js';
+import { normalizeToMonthlyPeriod } from './fetch-utils.js';
+
+function normalizeToQuarterlyPeriod(raw?: string): string {
+  if (!raw) return '2015-Q1';
+  const trimmed = raw.trim();
+  if (/^\d{4}-Q[1-4]$/i.test(trimmed)) return trimmed.toUpperCase();
+  const mMatch = /^(\d{4})-(\d{2})$/.exec(trimmed);
+  if (mMatch) {
+    const q = Math.ceil(Number(mMatch[2]) / 3);
+    return `${mMatch[1]}-Q${q}`;
+  }
+  const yMatch = /^(\d{4})/.exec(trimmed);
+  return yMatch ? `${yMatch[1]}-Q1` : '2015-Q1';
+}
+
+function normalizeToStartYear(raw?: string): number {
+  if (!raw) return 2015;
+  const yMatch = /^(\d{4})/.exec(raw.trim());
+  const yr = yMatch ? Number(yMatch[1]) : 2015;
+  return Number.isFinite(yr) && yr >= 1995 ? yr : 2015;
+}
 
 /**
  * Targeted live-fetch dispatcher shared with `@eu-wirtschaft/mcp-server` for on-demand live refresh.
@@ -31,35 +52,37 @@ export async function fetchIndicatorLive(
   options?: { geos?: readonly string[]; fromPeriod?: string }
 ): Promise<IndicatorDataset | null> {
   const geos = options?.geos && options.geos.length > 0 ? options.geos : undefined;
-  const from = options?.fromPeriod;
+  const fromMonth = options?.fromPeriod ? normalizeToMonthlyPeriod(options.fromPeriod) : '2015-01';
+  const fromQuarter = normalizeToQuarterlyPeriod(options?.fromPeriod);
+  const fromYear = normalizeToStartYear(options?.fromPeriod);
 
   switch (indicatorId) {
     case 'hicp_inflation':
-      return fetchEurostatHicp(geos, from ? (from.length === 4 ? `${from}-01` : from) : '2015-01');
+      return fetchEurostatHicp(geos, fromMonth);
     case 'gdp_growth_q':
-      return fetchEurostatGdpQuarterly(geos, from ? (from.length === 4 ? `${from}-Q1` : from) : '2015-Q1');
+      return fetchEurostatGdpQuarterly(geos, fromQuarter);
     case 'unemployment_m':
-      return fetchEurostatUnemployment(geos, from ? (from.length === 4 ? `${from}-01` : from) : '2015-01');
+      return fetchEurostatUnemployment(geos, fromMonth);
     case 'ecb_dfr':
-      return fetchEcbDepositRate(from ? (from.length === 4 ? `${from}-01` : from) : '2015-01');
+      return fetchEcbDepositRate(fromMonth);
     case 'ecb_mrr':
-      return fetchEcbMroRate(from ? (from.length === 4 ? `${from}-01` : from) : '2015-01');
+      return fetchEcbMroRate(fromMonth);
     case 'eur_usd':
-      return fetchEcbEurUsd(from ? (from.length === 4 ? `${from}-01` : from) : '2015-01');
+      return fetchEcbEurUsd(fromMonth);
     case 'gov_bond_10y':
-      return fetchEcbSovereignYields10y(geos, from ? (from.length === 4 ? `${from}-01` : from) : '2015-01');
+      return fetchEcbSovereignYields10y(geos, fromMonth);
     case 'de_mortgage_10y':
-      return fetchBundesbankMortgage10y(from ? (from.length === 4 ? `${from}-01` : from) : '2015-01');
+      return fetchBundesbankMortgage10y(fromMonth);
     case 'de_bund_10y':
-      return fetchBundesbankBund10y(from ? (from.length === 4 ? `${from}-01` : from) : '2015-01');
+      return fetchBundesbankBund10y(fromMonth);
     case 'ameco_gdp_growth':
-      return fetchAmecoGdpGrowth(geos, from ? Number(from.slice(0, 4)) : 2015);
+      return fetchAmecoGdpGrowth(geos, fromYear);
     case 'ameco_unemployment':
-      return fetchAmecoUnemployment(geos, from ? Number(from.slice(0, 4)) : 2015);
+      return fetchAmecoUnemployment(geos, fromYear);
     case 'ameco_debt_gdp':
-      return fetchAmecoDebtGdp(geos, from ? Number(from.slice(0, 4)) : 2015);
+      return fetchAmecoDebtGdp(geos, fromYear);
     case 'ameco_fiscal_balance':
-      return fetchAmecoFiscalBalance(geos, from ? Number(from.slice(0, 4)) : 2015);
+      return fetchAmecoFiscalBalance(geos, fromYear);
     default:
       return null;
   }

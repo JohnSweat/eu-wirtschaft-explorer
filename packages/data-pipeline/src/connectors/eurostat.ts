@@ -1,6 +1,7 @@
 import {
   DE_NUTS2_LABELS,
   EU27_COUNTRY_CODES,
+  EURO_AREA_CODE,
   IndicatorDatasetSchema,
   RegionalDatasetSchema,
   normalizeGeoCode,
@@ -18,7 +19,7 @@ import {
 
 const EUROSTAT_BASE = 'https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data';
 
-const ALL_TARGET_GEOS = ['EA20', 'EU27', ...EU27_COUNTRY_CODES];
+const ALL_TARGET_GEOS = [EURO_AREA_CODE, 'EU27', ...EU27_COUNTRY_CODES];
 
 function buildGeoQuery(geos: readonly string[]): string {
   return geos.map((g) => `geo=${encodeURIComponent(toEurostatGeo(g))}`).join('&');
@@ -94,7 +95,7 @@ const EU27_EUROSTAT_PREFIXES = new Set(EU27_COUNTRY_CODES.map(toEurostatGeo));
 function buildRegionalObservations(
   parsed: ReturnType<typeof parseEurostatJsonStat>
 ): { latestPeriod: string; regions: RegionalObservation[] } {
-  const regions: RegionalObservation[] = [];
+  const candidates: Array<RegionalObservation & { rawLabel: string }> = [];
   let latestPeriod = '';
 
   for (const [nutsId, pts] of Object.entries(parsed.seriesByGeo)) {
@@ -103,22 +104,36 @@ function buildRegionalObservations(
     const rawPrefix = nutsId.slice(0, 2);
     if (!EU27_EUROSTAT_PREFIXES.has(rawPrefix)) continue;
 
+    const rawLabel = parsed.geoLabels[nutsId] ?? '';
+    // Exclude deprecated NUTS 2021 duplicate codes (e.g. NL31, NL33, PT16-PT18)
+    if (/\(NUTS\s*20(16|21)\)/i.test(rawLabel)) continue;
+
     const latest = pts[pts.length - 1];
     if (!latest) continue;
     if (latest.period > latestPeriod) latestPeriod = latest.period;
 
     const countryCode = normalizeGeoCode(rawPrefix);
-    const name = DE_NUTS2_LABELS[nutsId] ?? parsed.geoLabels[nutsId] ?? nutsId;
+    const name = DE_NUTS2_LABELS[nutsId] ?? (rawLabel || nutsId);
 
-    regions.push({
+    candidates.push({
       nutsId,
       countryCode,
       name,
       period: latest.period,
       value: latest.value,
       history: pts.slice(-6),
+      rawLabel,
     });
   }
+
+  // Drop deeply stale legacy regions (>2 years behind latestPeriod, e.g. frozen 2018/2019 series)
+  const latestYear = Number(latestPeriod.slice(0, 4));
+  const regions: RegionalObservation[] = candidates
+    .filter((c) => {
+      const yr = Number(c.period.slice(0, 4));
+      return !Number.isFinite(latestYear) || !Number.isFinite(yr) || latestYear - yr <= 2;
+    })
+    .map(({ rawLabel: _rawLabel, ...obs }) => obs);
 
   regions.sort((a, b) => b.value - a.value);
   return { latestPeriod, regions };

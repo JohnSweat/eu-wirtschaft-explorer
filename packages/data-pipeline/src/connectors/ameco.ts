@@ -1,5 +1,6 @@
 import {
   EU27_COUNTRY_CODES,
+  EURO_AREA_CODE,
   IndicatorDatasetSchema,
   normalizeGeoCode,
   toAmecoGeo,
@@ -9,10 +10,22 @@ import {
 import { fetchTextWithRetry, parseSdmxCsv } from '../fetch-utils.js';
 
 const ECB_AMECO_BASE = 'https://data-api.ecb.europa.eu/service/data/AME';
-const AMECO_TARGET_GEOS = ['EA20', 'EU27', ...EU27_COUNTRY_CODES];
+const AMECO_TARGET_GEOS = [EURO_AREA_CODE, 'EU27', ...EU27_COUNTRY_CODES];
 
-function getForecastStartYear(): number {
-  return new Date().getUTCFullYear();
+/**
+ * Determines the first AMECO forecast year robustly across the Spring (~May) / Autumn (~Nov)
+ * publication cycle: prior to May, the previous calendar year is still an AMECO forecast.
+ * Also caps relative to the observed dataset horizon `maxYear`.
+ */
+function resolveForecastStartYear(maxYear: number): number {
+  const now = new Date();
+  const calYear = now.getUTCFullYear();
+  const calMonth = now.getUTCMonth() + 1;
+  const candidate = calMonth < 5 ? calYear - 1 : calYear;
+  if (Number.isFinite(maxYear) && maxYear >= 2020) {
+    return Math.min(candidate, maxYear - 1);
+  }
+  return candidate;
 }
 
 async function fetchAmecoDirectSeries(params: {
@@ -24,32 +37,37 @@ async function fetchAmecoDirectSeries(params: {
 }): Promise<IndicatorDataset> {
   const geos = params.geos ?? AMECO_TARGET_GEOS;
   const startYear = params.startYear ?? 2015;
-  const forecastYear = getForecastStartYear();
 
   const geoExpr = geos.map(toAmecoGeo).join('+');
   const url = `${ECB_AMECO_BASE}/A.${geoExpr}.${params.keySuffix}?startPeriod=${startYear}&format=csvdata`;
   const csv = await fetchTextWithRetry(url, { timeoutMs: 30_000 });
   const records = parseSdmxCsv(csv);
 
-  const series: Record<string, DataPoint[]> = {};
+  let maxYear = 0;
+  const rawSeries: Record<string, Array<{ period: string; year: number; value: number }>> = {};
+
   for (const row of records) {
     const rawGeo = row.AME_REF_AREA;
     const period = row.TIME_PERIOD;
     const val = Number(row.OBS_VALUE);
-    if (!rawGeo || !period || !Number.isFinite(val)) continue;
+    const year = Number(period);
+    if (!rawGeo || !period || !Number.isFinite(val) || !Number.isFinite(year)) continue;
+    if (year > maxYear) maxYear = year;
 
     const geo = normalizeGeoCode(rawGeo);
-    const year = Number(period);
-    if (!series[geo]) series[geo] = [];
-    series[geo].push({
-      period,
-      value: Number(val.toFixed(2)),
-      ...(year >= forecastYear ? { isForecast: true } : {}),
-    });
+    if (!rawSeries[geo]) rawSeries[geo] = [];
+    rawSeries[geo].push({ period, year, value: Number(val.toFixed(2)) });
   }
 
-  for (const pts of Object.values(series)) {
-    pts.sort((a, b) => a.period.localeCompare(b.period));
+  const forecastYear = resolveForecastStartYear(maxYear);
+  const series: Record<string, DataPoint[]> = {};
+  for (const [geo, pts] of Object.entries(rawSeries)) {
+    pts.sort((a, b) => a.year - b.year);
+    series[geo] = pts.map(({ period, year, value }) => ({
+      period,
+      value,
+      ...(year >= forecastYear ? { isForecast: true } : {}),
+    }));
   }
 
   return IndicatorDatasetSchema.parse({
@@ -72,24 +90,26 @@ export async function fetchAmecoGdpGrowth(
   geos: readonly string[] = AMECO_TARGET_GEOS,
   startYear = 2015
 ): Promise<IndicatorDataset> {
-  const forecastYear = getForecastStartYear();
   const geoExpr = geos.map(toAmecoGeo).join('+');
   // Fetch one year earlier to compute YoY growth for startYear
   const url = `${ECB_AMECO_BASE}/A.${geoExpr}.1.0.0.0.OVGD?startPeriod=${startYear - 1}&format=csvdata`;
   const csv = await fetchTextWithRetry(url, { timeoutMs: 30_000 });
   const records = parseSdmxCsv(csv);
 
+  let maxYear = 0;
   const levelsByGeo: Record<string, Array<{ year: number; value: number }>> = {};
   for (const row of records) {
     const rawGeo = row.AME_REF_AREA;
     const year = Number(row.TIME_PERIOD);
     const val = Number(row.OBS_VALUE);
     if (!rawGeo || !Number.isFinite(year) || !Number.isFinite(val)) continue;
+    if (year > maxYear) maxYear = year;
     const geo = normalizeGeoCode(rawGeo);
     if (!levelsByGeo[geo]) levelsByGeo[geo] = [];
     levelsByGeo[geo].push({ year, value: val });
   }
 
+  const forecastYear = resolveForecastStartYear(maxYear);
   const series: Record<string, DataPoint[]> = {};
   for (const [geo, rows] of Object.entries(levelsByGeo)) {
     rows.sort((a, b) => a.year - b.year);

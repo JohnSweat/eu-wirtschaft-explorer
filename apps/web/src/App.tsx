@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { INDICATOR_MAP } from '@eu-wirtschaft/core';
 import { TerminalHeader } from './components/TerminalHeader';
 import { OverviewTab } from './components/OverviewTab';
 import { CompareTab } from './components/CompareTab';
@@ -16,7 +17,7 @@ export function App() {
   const [glossaryOpen, setGlossaryOpen] = useState(false);
   const [glossaryHighlight, setGlossaryHighlight] = useState<string | null>(null);
 
-  // Determine which JSON indicator files are needed for the active view
+  // Only request valid, non-regional indicators that exist in manifest (eliminates 404s on bad/Wave-2 deep links)
   const neededIndicators = useMemo(() => {
     const base = new Set<string>([
       'hicp_inflation',
@@ -25,24 +26,34 @@ export function App() {
       'de_mortgage_10y',
       'de_bund_10y',
     ]);
-    if (state.indicator) base.add(state.indicator);
-    if (state.overlay) base.add(state.overlay);
+
+    const addIfValidTimeseries = (id: string | null | undefined) => {
+      if (!id) return;
+      const def = INDICATOR_MAP.get(id);
+      if (!def || def.isRegional) return;
+      if (def.wave !== 1 && !manifest?.datasets[id]) return;
+      if (manifest && !manifest.datasets[id]) return;
+      base.add(id);
+    };
+
+    addIfValidTimeseries(state.indicator);
+    addIfValidTimeseries(state.overlay);
 
     if (state.tab === 'map' && state.mapMode === 'eu27') {
-      base.add(state.mapIndicator);
+      addIfValidTimeseries(state.mapIndicator);
     }
     if (state.tab === 'forecasts') {
-      base.add('ameco_gdp_growth');
-      base.add('ameco_unemployment');
-      base.add('ameco_debt_gdp');
-      base.add('ameco_fiscal_balance');
+      addIfValidTimeseries('ameco_gdp_growth');
+      addIfValidTimeseries('ameco_unemployment');
+      addIfValidTimeseries('ameco_debt_gdp');
+      addIfValidTimeseries('ameco_fiscal_balance');
     }
     if (state.tab === 'germany') {
-      base.add('gov_bond_10y');
-      base.add('eur_usd');
+      addIfValidTimeseries('gov_bond_10y');
+      addIfValidTimeseries('eur_usd');
     }
     return Array.from(base);
-  }, [state.tab, state.indicator, state.overlay, state.mapMode, state.mapIndicator]);
+  }, [state.tab, state.indicator, state.overlay, state.mapMode, state.mapIndicator, manifest]);
 
   const { datasets } = useTimeSeriesDatasets(neededIndicators);
 
@@ -51,12 +62,14 @@ export function App() {
     setGlossaryOpen(true);
   };
 
-  const handleCopyLink = async () => {
+  const handleCopyLink = async (): Promise<boolean> => {
     const url = getShareableUrl();
     try {
       await navigator.clipboard.writeText(url);
+      return true;
     } catch {
-      window.prompt(state.lang === 'de' ? 'Link kopieren:' : 'Copy link:', url);
+      const res = window.prompt(state.lang === 'de' ? 'Link kopieren:' : 'Copy link:', url);
+      return res !== null;
     }
   };
 
@@ -99,6 +112,7 @@ export function App() {
           <CompareTab
             state={state}
             datasets={datasets}
+            manifest={manifest}
             lang={state.lang}
             onChange={updateState}
             onOpenGlossaryTerm={handleOpenGlossaryTerm}
@@ -127,6 +141,7 @@ export function App() {
 
         {state.tab === 'germany' && (
           <GermanyMarketsTab
+            state={state}
             datasets={datasets}
             lang={state.lang}
             onNavigate={updateState}
@@ -148,7 +163,9 @@ export function App() {
               target="_blank"
               rel="noreferrer"
             >
-              GitHub · Open Data &amp; Local MCP Server
+              {state.lang === 'de'
+                ? 'GitHub · Offene Daten & Lokaler MCP-Server'
+                : 'GitHub · Open Data & Local MCP Server'}
             </a>
           </span>
         </div>

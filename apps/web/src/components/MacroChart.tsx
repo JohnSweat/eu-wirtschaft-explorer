@@ -27,6 +27,7 @@ interface MacroChartProps {
     step?: boolean;
     dashed?: boolean;
   }>;
+  primarySeriesLabel?: string;
   heightClass?: 'chart-host' | 'chart-host-tall' | 'chart-host-compact';
 }
 
@@ -52,6 +53,7 @@ export function MacroChart({
   overlayIndicator,
   overlayDataset,
   extraSeries,
+  primarySeriesLabel,
   heightClass = 'chart-host',
 }: MacroChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -60,6 +62,11 @@ export function MacroChart({
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+
+    if (instanceRef.current && instanceRef.current.getDom() !== el) {
+      instanceRef.current.dispose();
+      instanceRef.current = null;
+    }
 
     const chart = instanceRef.current ?? echarts.init(el, undefined, { renderer: 'canvas' });
     instanceRef.current = chart;
@@ -88,9 +95,11 @@ export function MacroChart({
       const preferredGeo =
         activeGeos.length === 1 && overlayDataset.series[activeGeos[0]]
           ? activeGeos[0]
-          : overlayDataset.series.EA20
-            ? 'EA20'
-            : Object.keys(overlayDataset.series)[0];
+          : overlayDataset.series.EA21
+            ? 'EA21'
+            : overlayDataset.series.EA20
+              ? 'EA20'
+              : Object.keys(overlayDataset.series)[0];
       if (preferredGeo) {
         overlayPts = filterPointsFrom(overlayDataset.series[preferredGeo] ?? [], fromPeriod);
         overlayLabel = `${t(overlayIndicator.shortTitle, lang)} (${preferredGeo})`;
@@ -185,7 +194,10 @@ export function MacroChart({
         });
       }
 
-      const geoName = `${geo} · ${getGeoLabel(geo, lang)}`;
+      const geoName =
+        primarySeriesLabel && activeGeos.length === 1
+          ? primarySeriesLabel
+          : `${geo} · ${getGeoLabel(geo, lang)}`;
 
       if (indicator.isForecastCapable && forecastStart) {
         // Split solid actuals + dashed forecast cleanly with bridge at last actual
@@ -320,11 +332,14 @@ export function MacroChart({
       {
         type: 'value',
         name: t(indicator.unitLabel, lang),
+        nameLocation: 'end',
+        nameGap: 14,
         nameTextStyle: {
           color: '#69798F',
           fontFamily: 'IBM Plex Mono',
           fontSize: 10.5,
-          padding: [0, 0, 0, 8],
+          align: 'left',
+          padding: [0, 0, 0, -40],
         },
         axisLabel: {
           color: '#8C9BB0',
@@ -341,10 +356,12 @@ export function MacroChart({
       yAxes.push({
         type: 'value',
         name: t(overlayIndicator.unitLabel, lang),
+        nameGap: 14,
         nameTextStyle: {
           color: OVERLAY_COLOR,
           fontFamily: 'IBM Plex Mono',
           fontSize: 10.5,
+          align: 'right',
         },
         axisLabel: {
           color: OVERLAY_COLOR,
@@ -359,9 +376,9 @@ export function MacroChart({
       backgroundColor: 'transparent',
       animationDuration: 360,
       grid: {
-        top: 42,
-        left: 52,
-        right: useSecondaryAxis ? 56 : 24,
+        top: 44,
+        left: 56,
+        right: useSecondaryAxis ? 58 : 24,
         bottom: 52,
       },
       tooltip: {
@@ -386,14 +403,12 @@ export function MacroChart({
             seriesName?: string;
             value?: number | null;
             color?: string;
-            seriesIndex?: number;
           }>) {
             if (item.value === null || item.value === undefined) continue;
             const sName = item.seriesName ?? '';
             const dedupeKey = sName.replace(/\s*\((Prognose|Forecast)\)$/, '');
-            // Avoid showing duplicate bridge point for solid + dashed forecast series
-            if (seen.has(dedupeKey) && !sName.includes('(')) continue;
-            if (seen.has(sName)) continue;
+            // Actual series always precedes paired forecast series, so dedupeKey suppresses bridge duplicates cleanly
+            if (seen.has(dedupeKey)) continue;
             seen.add(dedupeKey);
             const isSec = useSecondaryAxis && sName === overlayLabel;
             const unit = isSec && overlayIndicator ? overlayIndicator.unit : indicator.unit;
@@ -445,7 +460,17 @@ export function MacroChart({
     return () => {
       observer.disconnect();
     };
-  }, [indicator, dataset, geos, fromPeriod, lang, overlayIndicator, overlayDataset, extraSeries]);
+  }, [
+    indicator,
+    dataset,
+    geos,
+    fromPeriod,
+    lang,
+    overlayIndicator,
+    overlayDataset,
+    extraSeries,
+    primarySeriesLabel,
+  ]);
 
   useEffect(() => {
     return () => {

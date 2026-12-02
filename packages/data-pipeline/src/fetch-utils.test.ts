@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  normalizeToMonthlyPeriod,
   parseBundesbankCsv,
   parseEurostatJsonStat,
   parseSdmxCsv,
   stepFillDailyRatesToMonthly,
 } from './fetch-utils.js';
+import { parseDestatisCpiFfcsv } from './connectors/destatis.js';
 
 describe('@eu-wirtschaft/data-pipeline parsers', () => {
   it('parses Bundesbank semicolon CSV with German decimal commas and metadata lines', () => {
@@ -57,14 +59,18 @@ describe('@eu-wirtschaft/data-pipeline parsers', () => {
     expect(parsed.seriesByGeo.AT).toEqual([{ period: '2025-01', value: 3 }]);
   });
 
-  it('step-fills irregular ECB rate decision dates onto a continuous monthly grid', () => {
+  it('step-fills irregular ECB rate decision dates onto a continuous monthly grid and handles quarterly/year inputs', () => {
+    expect(normalizeToMonthlyPeriod('2025')).toBe('2025-01');
+    expect(normalizeToMonthlyPeriod('2025-Q1')).toBe('2025-01');
+    expect(normalizeToMonthlyPeriod('2025-Q3')).toBe('2025-07');
+
     const monthly = stepFillDailyRatesToMonthly(
       [
         { date: '2024-12-18', value: 3.0 },
         { date: '2025-02-05', value: 2.75 },
         { date: '2025-04-23', value: 2.25 },
       ],
-      '2025-01',
+      '2025-Q1',
       '2025-05'
     );
     expect(monthly).toEqual([
@@ -73,6 +79,22 @@ describe('@eu-wirtschaft/data-pipeline parsers', () => {
       { period: '2025-03', value: 2.75 },
       { period: '2025-04', value: 2.25 },
       { period: '2025-05', value: 2.25 },
+    ]);
+  });
+
+  it('filters Destatis GENESIS ffcsv rows strictly to YoY % change without interleaving index levels', () => {
+    const sampleFfcsv = [
+      'time;2_variable_attribute_code;value_variable_code;value_variable_label;value',
+      '2025;MONAT01;PREIS1;Verbraucherpreisindex;120,4',
+      '2025;MONAT01;PREIS1_VJM;Veränderung zum Vorjahresmonat;2,3',
+      '2025;MONAT01;PREIS1_VMM;Veränderung zum Vormonat;-0,2',
+      '2025;MONAT02;PREIS1;Verbraucherpreisindex;120,9',
+      '2025;MONAT02;PREIS1_VJM;Veränderung zum Vorjahresmonat;2,5',
+    ].join('\n');
+
+    expect(parseDestatisCpiFfcsv(sampleFfcsv)).toEqual([
+      { period: '2025-01', value: 2.3 },
+      { period: '2025-02', value: 2.5 },
     ]);
   });
 });

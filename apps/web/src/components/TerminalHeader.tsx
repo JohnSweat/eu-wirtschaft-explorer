@@ -19,7 +19,7 @@ interface TerminalHeaderProps {
   onSelectTab: (tab: WorkbenchTab) => void;
   onToggleLang: (lang: Locale) => void;
   onOpenGlossary: () => void;
-  onCopyLink: () => Promise<void>;
+  onCopyLink: () => Promise<boolean>;
 }
 
 const TABS: Array<{
@@ -46,9 +46,11 @@ export function TerminalHeader({
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
-    await onCopyLink();
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
+    const ok = await onCopyLink();
+    if (ok) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    }
   };
 
   const formattedDate = manifest?.generatedAt

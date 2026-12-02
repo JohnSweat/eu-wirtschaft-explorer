@@ -11,8 +11,10 @@ export interface GeoEntity {
   name: BilingualText;
 }
 
+export const EURO_AREA_CODE = 'EA21';
+
 export const GEO_ENTITIES: readonly GeoEntity[] = [
-  { code: 'EA20', eurostatCode: 'EA20', ecbCode: 'U2', amecoCode: 'EA20', isAggregate: true, inEurozone: true, name: { de: 'Eurozone (EA20)', en: 'Euro Area (EA20)' } },
+  { code: 'EA21', eurostatCode: 'EA21', ecbCode: 'U2', amecoCode: 'EA21', isAggregate: true, inEurozone: true, name: { de: 'Eurozone (EA21)', en: 'Euro Area (EA21)' } },
   { code: 'EU27', eurostatCode: 'EU27_2020', ecbCode: 'B6', amecoCode: 'EU27', isAggregate: true, inEurozone: false, name: { de: 'EU-27 Gesamt', en: 'EU-27 Total' } },
   { code: 'DE', eurostatCode: 'DE', ecbCode: 'DE', amecoCode: 'DEU', giscoCode: 'DE', isAggregate: false, inEurozone: true, name: { de: 'Deutschland', en: 'Germany' } },
   { code: 'AT', eurostatCode: 'AT', ecbCode: 'AT', amecoCode: 'AUT', giscoCode: 'AT', isAggregate: false, inEurozone: true, name: { de: 'Österreich', en: 'Austria' } },
@@ -54,13 +56,13 @@ export interface GeoPreset {
 export const GEO_PRESETS: readonly GeoPreset[] = [
   {
     id: 'at_de_es',
-    label: { de: 'AT · DE · ES + EA20', en: 'AT · DE · ES + EA20' },
-    geos: ['AT', 'DE', 'ES', 'EA20'],
+    label: { de: 'AT · DE · ES + EA21', en: 'AT · DE · ES + EA21' },
+    geos: ['AT', 'DE', 'ES', 'EA21'],
   },
   {
     id: 'big4',
     label: { de: 'Große 4 (DE, FR, IT, ES)', en: 'Big 4 (DE, FR, IT, ES)' },
-    geos: ['DE', 'FR', 'IT', 'ES', 'EA20'],
+    geos: ['DE', 'FR', 'IT', 'ES', 'EA21'],
   },
   {
     id: 'core_eu',
@@ -79,12 +81,21 @@ const BY_EUROSTAT = new Map(GEO_ENTITIES.map((g) => [g.eurostatCode, g]));
 const BY_AMECO = new Map(GEO_ENTITIES.map((g) => [g.amecoCode, g]));
 const BY_ECB = new Map(GEO_ENTITIES.map((g) => [g.ecbCode, g]));
 
+// Backward-compatible aliases (e.g. legacy EA20 links or Eurostat generic EA)
+const LEGACY_ALIASES: Record<string, string> = {
+  EA: 'EA21',
+  EA19: 'EA21',
+  EA20: 'EA21',
+  U2: 'EA21',
+};
+
 export function getGeoEntity(code: string): GeoEntity | undefined {
+  const aliased = LEGACY_ALIASES[code] ?? code;
   return (
-    BY_CODE.get(code) ??
-    BY_EUROSTAT.get(code) ??
-    BY_AMECO.get(code) ??
-    BY_ECB.get(code)
+    BY_CODE.get(aliased) ??
+    BY_EUROSTAT.get(aliased) ??
+    BY_AMECO.get(aliased) ??
+    BY_ECB.get(aliased)
   );
 }
 

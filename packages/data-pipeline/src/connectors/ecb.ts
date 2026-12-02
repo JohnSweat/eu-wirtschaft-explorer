@@ -1,5 +1,6 @@
 import {
   EU27_COUNTRY_CODES,
+  EURO_AREA_CODE,
   IndicatorDatasetSchema,
   normalizeGeoCode,
   toEcbGeo,
@@ -8,6 +9,7 @@ import {
 } from '@eu-wirtschaft/core';
 import {
   fetchTextWithRetry,
+  normalizeToMonthlyPeriod,
   parseSdmxCsv,
   stepFillDailyRatesToMonthly,
 } from '../fetch-utils.js';
@@ -33,7 +35,7 @@ async function fetchEcbPolicyRate(
     }
   }
 
-  const monthly = stepFillDailyRatesToMonthly(changes, sinceMonth);
+  const monthly = stepFillDailyRatesToMonthly(changes, normalizeToMonthlyPeriod(sinceMonth));
 
   return IndicatorDatasetSchema.parse({
     indicatorId,
@@ -43,7 +45,7 @@ async function fetchEcbPolicyRate(
     unit: 'pct',
     fetchedAt: new Date().toISOString(),
     series: {
-      EA20: monthly,
+      [EURO_AREA_CODE]: monthly,
     },
   });
 }
@@ -57,7 +59,8 @@ export async function fetchEcbMroRate(sinceMonth = '2015-01'): Promise<Indicator
 }
 
 export async function fetchEcbEurUsd(sinceMonth = '2015-01'): Promise<IndicatorDataset> {
-  const url = `${ECB_BASE}/EXR/M.USD.EUR.SP00.A?startPeriod=${sinceMonth}&format=csvdata`;
+  const safeSince = normalizeToMonthlyPeriod(sinceMonth);
+  const url = `${ECB_BASE}/EXR/M.USD.EUR.SP00.A?startPeriod=${safeSince}&format=csvdata`;
   const csv = await fetchTextWithRetry(url);
   const records = parseSdmxCsv(csv);
   const points: DataPoint[] = [];
@@ -78,38 +81,57 @@ export async function fetchEcbEurUsd(sinceMonth = '2015-01'): Promise<IndicatorD
     frequency: 'M',
     unit: 'usd_per_eur',
     fetchedAt: new Date().toISOString(),
-    series: { EA20: points },
+    series: { [EURO_AREA_CODE]: points },
   });
 }
 
+/**
+ * Fetches 10-year sovereign bond yields for ALL 27 EU member states (including CZ, DK, HU, PL, RO, SE)
+ * by wildcarding currency and deduplicating dual-currency countries (e.g. BG EUR vs legacy BGN) in favor of EUR.
+ */
 export async function fetchEcbSovereignYields10y(
   geos: readonly string[] = EU27_COUNTRY_CODES,
   sinceMonth = '2015-01'
 ): Promise<IndicatorDataset> {
+  const safeSince = normalizeToMonthlyPeriod(sinceMonth);
   const ecbGeos = geos.map(toEcbGeo).join('+');
-  const url = `${ECB_BASE}/IRS/M.${ecbGeos}.L.L40.CI.0000.EUR.N.Z?startPeriod=${sinceMonth}&format=csvdata`;
+  const url = `${ECB_BASE}/IRS/M.${ecbGeos}.L.L40.CI.0000..N.Z?startPeriod=${safeSince}&format=csvdata`;
   const csv = await fetchTextWithRetry(url);
   const records = parseSdmxCsv(csv);
 
-  const series: Record<string, DataPoint[]> = {};
+  // Deduplicate (geo, period) preferring EUR when a country has both EUR and legacy currency (e.g. BG)
+  const byGeoPeriod = new Map<string, Map<string, { value: number; isEur: boolean }>>();
+
   for (const row of records) {
     const rawGeo = row.REF_AREA;
     const period = row.TIME_PERIOD;
     const val = Number(row.OBS_VALUE);
     if (!rawGeo || !period || !Number.isFinite(val)) continue;
     const geo = normalizeGeoCode(rawGeo);
-    if (!series[geo]) series[geo] = [];
-    series[geo].push({ period, value: Number(val.toFixed(3)) });
+    const isEur = row.CURRENCY_TRANS === 'EUR';
+
+    let pMap = byGeoPeriod.get(geo);
+    if (!pMap) {
+      pMap = new Map();
+      byGeoPeriod.set(geo, pMap);
+    }
+    const existing = pMap.get(period);
+    if (!existing || (isEur && !existing.isEur)) {
+      pMap.set(period, { value: Number(val.toFixed(3)), isEur });
+    }
   }
 
-  for (const pts of Object.values(series)) {
-    pts.sort((a, b) => a.period.localeCompare(b.period));
+  const series: Record<string, DataPoint[]> = {};
+  for (const [geo, pMap] of byGeoPeriod.entries()) {
+    series[geo] = Array.from(pMap.entries())
+      .map(([period, { value }]) => ({ period, value }))
+      .sort((a, b) => a.period.localeCompare(b.period));
   }
 
   return IndicatorDatasetSchema.parse({
     indicatorId: 'gov_bond_10y',
     source: 'ecb',
-    datasetCode: 'IRS/M.{geo}.L.L40.CI.0000.EUR.N.Z',
+    datasetCode: 'IRS/M.{geo}.L.L40.CI.0000..N.Z',
     frequency: 'M',
     unit: 'pct',
     fetchedAt: new Date().toISOString(),
