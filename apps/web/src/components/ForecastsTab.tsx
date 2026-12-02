@@ -1,4 +1,5 @@
 import {
+  EURO_AREA_CODE,
   GEO_ENTITIES,
   GEO_PRESETS,
   formatUnitValue,
@@ -28,6 +29,8 @@ const FORECAST_IDS = [
   'ameco_fiscal_balance',
 ] as const;
 
+const FORECAST_START_YEARS = ['2015', '2018', '2020', '2021', '2022', '2023'];
+
 export function ForecastsTab({
   state,
   datasets,
@@ -41,17 +44,28 @@ export function ForecastsTab({
   const indicator = getIndicator(activeId)!;
   const dataset = datasets[activeId] ?? null;
 
+  const fromYear = /^\d{4}$/.test(state.from.slice(0, 4))
+    ? Number(state.from.slice(0, 4)) > 2024
+      ? '2015'
+      : state.from.slice(0, 4)
+    : '2015';
+
+  const startYearOptions = FORECAST_START_YEARS.includes(fromYear)
+    ? FORECAST_START_YEARS
+    : [...FORECAST_START_YEARS, fromYear].sort();
+
   const availableGeos = dataset ? Object.keys(dataset.series) : [];
   const activeGeos =
     dataset && state.geo.some((g) => dataset.series[g])
       ? state.geo.filter((g) => dataset.series[g])
-      : ['DE', 'AT', 'ES', 'FR', 'PL', 'EA20'].filter((g) => !dataset || dataset.series[g]);
+      : ['DE', 'AT', 'ES', 'FR', 'PL', EURO_AREA_CODE].filter(
+          (g) => !dataset || dataset.series[g]
+        );
 
   const addableGeos = GEO_ENTITIES.filter(
     (g) => availableGeos.includes(g.code) && !activeGeos.includes(g.code)
   );
 
-  // Extract last 4 years (typically 2025 actual -> 2026 -> 2027 -> 2028 forecast)
   const yearsToDisplay = (() => {
     if (!dataset) return [] as string[];
     const set = new Set<string>();
@@ -85,6 +99,20 @@ export function ForecastsTab({
               );
             })}
           </div>
+
+          <select
+            id="forecast-from-select"
+            aria-label={lang === 'de' ? 'Startjahr Prognose-Chart' : 'Forecast chart start year'}
+            className="terminal-select mono"
+            value={fromYear}
+            onChange={(e) => onChange({ from: e.target.value })}
+          >
+            {startYearOptions.map((yr) => (
+              <option key={yr} value={yr}>
+                {lang === 'de' ? `Seit ${yr}` : `Since ${yr}`}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="sentence-row">
@@ -102,7 +130,7 @@ export function ForecastsTab({
                 {activeGeos.length > 1 && (
                   <button
                     type="button"
-                    aria-label={`Remove ${code}`}
+                    aria-label={lang === 'de' ? `${code} entfernen` : `Remove ${code}`}
                     onClick={() =>
                       onChange({ geo: activeGeos.filter((g) => g !== code) })
                     }
@@ -115,6 +143,8 @@ export function ForecastsTab({
 
             {addableGeos.length > 0 && activeGeos.length < 7 && (
               <select
+                id="forecast-add-geo"
+                aria-label={lang === 'de' ? 'Land zur Prognose hinzufügen' : 'Add country to forecast'}
                 className="terminal-select"
                 value=""
                 onChange={(e) => {
@@ -157,7 +187,7 @@ export function ForecastsTab({
       </section>
 
       <div className="workbench-grid">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
           <section className="panel">
             <div className="panel-header">
               <div className="panel-title-group">
@@ -166,6 +196,9 @@ export function ForecastsTab({
                   DG ECFIN / AMECO · {indicator.datasetCode}
                 </span>
               </div>
+              <span className="badge badge-muted">
+                {lang === 'de' ? `Ab ${fromYear}` : `Since ${fromYear}`}
+              </span>
             </div>
             <div className="panel-body">
               {dataset ? (
@@ -173,7 +206,7 @@ export function ForecastsTab({
                   indicator={indicator}
                   dataset={dataset}
                   geos={activeGeos}
-                  fromPeriod="2015"
+                  fromPeriod={fromYear}
                   lang={lang}
                 />
               ) : (
@@ -298,7 +331,7 @@ export function ForecastsTab({
           indicator={indicator}
           dataset={dataset}
           geos={activeGeos}
-          fromPeriod="2015"
+          fromPeriod={fromYear}
           lang={lang}
           onOpenGlossaryTerm={onOpenGlossaryTerm}
         />

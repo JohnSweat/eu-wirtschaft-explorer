@@ -243,6 +243,23 @@ export function parseEurostatJsonStat(payload: JsonStatDataset): {
 }
 
 /**
+ * Normalizes YYYY, YYYY-Q[1-4], or YYYY-MM strings into a safe YYYY-MM month key.
+ */
+export function normalizeToMonthlyPeriod(raw: string, fallback = '2015-01'): string {
+  const trimmed = raw.trim();
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(trimmed)) return trimmed;
+  if (/^\d{4}$/.test(trimmed)) return `${trimmed}-01`;
+  const qMatch = /^(\d{4})-Q([1-4])$/i.exec(trimmed);
+  if (qMatch) {
+    const startMonth = String((Number(qMatch[2]) - 1) * 3 + 1).padStart(2, '0');
+    return `${qMatch[1]}-${startMonth}`;
+  }
+  const yMatch = /^(\d{4})/.exec(trimmed);
+  if (yMatch) return `${yMatch[1]}-01`;
+  return fallback;
+}
+
+/**
  * Converts irregular date-of-change ECB policy rates (YYYY-MM-DD) onto a clean monthly YYYY-MM grid
  * by carrying forward the effective rate active at the end of each month.
  */
@@ -255,12 +272,15 @@ export function stepFillDailyRatesToMonthly(
   const sorted = [...changes].sort((a, b) => a.date.localeCompare(b.date));
 
   const now = new Date();
-  const targetEnd =
-    endMonth ??
-    `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  const safeStart = normalizeToMonthlyPeriod(startMonth, '2015-01');
+  const defaultEnd = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  const targetEnd = endMonth ? normalizeToMonthlyPeriod(endMonth, defaultEnd) : defaultEnd;
 
-  const [startYear, startM] = startMonth.split('-').map(Number);
+  const [startYear, startM] = safeStart.split('-').map(Number);
   const [endYear, endM] = targetEnd.split('-').map(Number);
+  if (!Number.isInteger(startYear) || !Number.isInteger(startM) || startYear > endYear) {
+    return [];
+  }
 
   const out: DataPoint[] = [];
   let cursor = 0;

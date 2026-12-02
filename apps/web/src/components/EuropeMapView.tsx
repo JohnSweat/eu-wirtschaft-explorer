@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as echarts from 'echarts';
 import {
   EU27_COUNTRY_CODES,
+  EURO_AREA_CODE,
   formatPeriodLabel,
   formatUnitValue,
   getGeoLabel,
@@ -43,6 +44,7 @@ const COUNTRY_FILTERS = [
   { code: 'PL', label: { de: 'PL · Polen', en: 'PL · Poland' } },
 ];
 
+const VALID_COUNTRY_FILTERS = new Set(COUNTRY_FILTERS.map((c) => c.code));
 const registeredMaps = new Set<string>();
 
 export function EuropeMapView({
@@ -62,12 +64,15 @@ export function EuropeMapView({
       : 'hicp_inflation';
 
   const indicator = getIndicator(activeIndicatorId)!;
-  const [countryFilter, setCountryFilter] = useState<string>('ALL');
+  const countryFilter =
+    isNuts2 && VALID_COUNTRY_FILTERS.has(state.mapCountry) ? state.mapCountry : 'ALL';
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
 
   const mapKey = isNuts2 ? 'eu-nuts2' : 'eu-nuts0';
-  const { geoJson, loading: geoLoading } = useGeoJson(mapKey);
-  const { dataset: regionalDs } = useRegionalDataset(isNuts2 ? activeIndicatorId : null);
+  const { geoJson, loadedKey, loading: geoLoading } = useGeoJson(mapKey);
+  const { dataset: regionalDs, loading: regionalLoading } = useRegionalDataset(
+    isNuts2 ? activeIndicatorId : null
+  );
   const countryDs = !isNuts2 ? datasets[activeIndicatorId] ?? null : null;
 
   const chartRef = useRef<HTMLDivElement | null>(null);
@@ -99,7 +104,6 @@ export function EuropeMapView({
     for (const code of EU27_COUNTRY_CODES) {
       const pts = countryDs.series[code];
       if (!pts || pts.length === 0) continue;
-      // Pick last realized (non-forecast) value for map snapshot
       const actuals = pts.filter((p) => !p.isForecast);
       const latest = actuals.length > 0 ? actuals[actuals.length - 1] : pts[pts.length - 1];
       list.push({
@@ -113,15 +117,17 @@ export function EuropeMapView({
     return list.sort((a, b) => b.value - a.value);
   }, [isNuts2, regionalDs, countryDs, countryFilter, lang]);
 
-  // Filter GeoJSON dynamically when zooming into a single country in NUTS-2 mode
   const effectiveMapName = useMemo(() => {
     if (!isNuts2 || countryFilter === 'ALL') return mapKey;
     return `${mapKey}-${countryFilter}`;
   }, [isNuts2, mapKey, countryFilter]);
 
+  const isMapReady = loadedKey === mapKey && Boolean(geoJson) && rows.length > 0;
+
   useEffect(() => {
     const el = chartRef.current;
-    if (!el || !geoJson || rows.length === 0) return;
+    // Gate strictly on loadedKey === mapKey so eu-nuts2 can NEVER register under eu-nuts0 (W1-C2)
+    if (!el || loadedKey !== mapKey || !geoJson || rows.length === 0) return;
 
     if (!registeredMaps.has(effectiveMapName)) {
       if (isNuts2 && countryFilter !== 'ALL') {
@@ -135,11 +141,26 @@ export function EuropeMapView({
             (f) => f.properties?.countryCode === countryFilter
           ),
         };
-        echarts.registerMap(effectiveMapName, subset as Parameters<typeof echarts.registerMap>[1]);
+        if (subset.features.length > 0) {
+          echarts.registerMap(
+            effectiveMapName,
+            subset as Parameters<typeof echarts.registerMap>[1]
+          );
+          registeredMaps.add(effectiveMapName);
+        }
       } else {
-        echarts.registerMap(effectiveMapName, geoJson as Parameters<typeof echarts.registerMap>[1]);
+        echarts.registerMap(
+          effectiveMapName,
+          geoJson as Parameters<typeof echarts.registerMap>[1]
+        );
+        registeredMaps.add(effectiveMapName);
       }
-      registeredMaps.add(effectiveMapName);
+    }
+
+    // Re-init cleanly if DOM node ever changed (prevents detached canvas bug W1-C3)
+    if (instanceRef.current && instanceRef.current.getDom() !== el) {
+      instanceRef.current.dispose();
+      instanceRef.current = null;
     }
 
     const chart = instanceRef.current ?? echarts.init(el, undefined, { renderer: 'canvas' });
@@ -225,6 +246,7 @@ export function EuropeMapView({
     };
 
     chart.setOption(option, true);
+    chart.resize();
     chart.off('click');
     chart.on('click', (params: { name?: string }) => {
       if (params.name) setSelectedCode(params.name);
@@ -233,7 +255,7 @@ export function EuropeMapView({
     const obs = new ResizeObserver(() => chart.resize());
     obs.observe(el);
     return () => obs.disconnect();
-  }, [geoJson, effectiveMapName, rows, indicator, isNuts2, countryFilter, lang]);
+  }, [geoJson, loadedKey, mapKey, effectiveMapName, rows, indicator, isNuts2, countryFilter, lang]);
 
   useEffect(() => {
     return () => {
@@ -248,6 +270,18 @@ export function EuropeMapView({
       ? (regionalDs as RegionalDataset).regions.find((r) => r.nutsId === selectedRow.code)
       : null;
 
+  const rankingHeader = isNuts2
+    ? rows.length <= 25
+      ? lang === 'de'
+        ? `Rangliste (Alle ${rows.length} Regionen)`
+        : `Ranking (All ${rows.length} Regions)`
+      : lang === 'de'
+        ? `Rangliste (Top 25 von ${rows.length} Regionen)`
+        : `Ranking (Top 25 of ${rows.length} Regions)`
+    : lang === 'de'
+      ? `Rangliste (${rows.length} EU-Staaten)`
+      : `Ranking (${rows.length} EU States)`;
+
   return (
     <>
       <section className="panel">
@@ -258,9 +292,14 @@ export function EuropeMapView({
                 id="map-mode-eu27"
                 type="button"
                 className={!isNuts2 ? 'active' : ''}
-                onClick={() =>
-                  onChange({ mapMode: 'eu27', mapIndicator: 'hicp_inflation' })
-                }
+                onClick={() => {
+                  setSelectedCode(null);
+                  onChange({
+                    mapMode: 'eu27',
+                    mapIndicator: 'hicp_inflation',
+                    mapCountry: 'ALL',
+                  });
+                }}
               >
                 {lang === 'de' ? 'EU-27 Staaten (NUTS-0)' : 'EU-27 Countries (NUTS-0)'}
               </button>
@@ -268,9 +307,13 @@ export function EuropeMapView({
                 id="map-mode-nuts2"
                 type="button"
                 className={isNuts2 ? 'active' : ''}
-                onClick={() =>
-                  onChange({ mapMode: 'nuts2', mapIndicator: 'nuts2_gdp_per_capita' })
-                }
+                onClick={() => {
+                  setSelectedCode(null);
+                  onChange({
+                    mapMode: 'nuts2',
+                    mapIndicator: 'nuts2_gdp_per_capita',
+                  });
+                }}
               >
                 {lang === 'de' ? 'Regionen (NUTS-2)' : 'Regions (NUTS-2)'}
               </button>
@@ -278,9 +321,13 @@ export function EuropeMapView({
 
             <select
               id="map-indicator-select"
+              aria-label={lang === 'de' ? 'Karten-Indikator' : 'Map indicator'}
               className="terminal-select accent-cyan"
               value={activeIndicatorId}
-              onChange={(e) => onChange({ mapIndicator: e.target.value })}
+              onChange={(e) => {
+                setSelectedCode(null);
+                onChange({ mapIndicator: e.target.value });
+              }}
             >
               {(isNuts2 ? NUTS2_MAP_INDICATORS : EU27_MAP_INDICATORS).map((id) => {
                 const def = getIndicator(id)!;
@@ -295,11 +342,12 @@ export function EuropeMapView({
             {isNuts2 && (
               <select
                 id="map-country-filter"
+                aria-label={lang === 'de' ? 'Länderfilter für Regionen' : 'Country filter for regions'}
                 className="terminal-select"
                 value={countryFilter}
                 onChange={(e) => {
-                  setCountryFilter(e.target.value);
                   setSelectedCode(null);
+                  onChange({ mapCountry: e.target.value });
                 }}
               >
                 {COUNTRY_FILTERS.map((cf) => (
@@ -312,7 +360,7 @@ export function EuropeMapView({
           </div>
 
           <span className="badge badge-muted mono">
-            GISCO {isNuts2 ? 'NUTS-2' : 'NUTS-0'} · {rows.length}{' '}
+            GISCO {isNuts2 ? 'NUTS-2 (2024)' : 'NUTS-0 (2024)'} · {rows.length}{' '}
             {isNuts2
               ? lang === 'de'
                 ? 'Regionen'
@@ -325,7 +373,7 @@ export function EuropeMapView({
       </section>
 
       <div className="workbench-grid">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
           <section className="panel">
             <div className="panel-header">
               <div className="panel-title-group">
@@ -338,19 +386,20 @@ export function EuropeMapView({
               </div>
               {selectedRow && !isNuts2 && (
                 <button
+                  id="map-drilldown-btn"
                   type="button"
                   className="btn btn-xs"
-                  onClick={() =>
+                  onClick={() => {
+                    const isForecast = indicator.isForecastCapable;
                     onChange({
-                      tab: 'compare',
-                      indicator: activeIndicatorId.startsWith('ameco_')
-                        ? 'hicp_inflation'
-                        : activeIndicatorId,
-                      geo: [selectedRow.code, 'DE', 'EA20'].filter(
+                      tab: isForecast ? 'forecasts' : 'compare',
+                      indicator: activeIndicatorId,
+                      overlay: activeIndicatorId === 'hicp_inflation' ? 'ecb_dfr' : null,
+                      geo: [selectedRow.code, 'DE', EURO_AREA_CODE].filter(
                         (v, i, a) => a.indexOf(v) === i
                       ),
-                    })
-                  }
+                    });
+                  }}
                 >
                   {lang === 'de'
                     ? `${selectedRow.code} im Zeitverlauf vergleichen →`
@@ -359,26 +408,24 @@ export function EuropeMapView({
               )}
             </div>
             <div className="panel-body">
-              {geoLoading || rows.length === 0 ? (
-                <div className="loading-bar">
-                  {lang === 'de'
-                    ? 'Lade GISCO-Kartengeometrien & Daten…'
-                    : 'Loading GISCO map geometries & data…'}
-                </div>
-              ) : (
+              {/* Keep chart DOM permanently mounted; overlay loader prevents detached ECharts canvas (W1-C3) */}
+              <div className="chart-stage">
                 <div ref={chartRef} className="chart-host-tall" />
-              )}
+                {(!isMapReady || geoLoading || regionalLoading) && (
+                  <div className="chart-overlay-loading">
+                    {lang === 'de'
+                      ? 'Lade GISCO-Kartengeometrien & Daten…'
+                      : 'Loading GISCO map geometries & data…'}
+                  </div>
+                )}
+              </div>
             </div>
           </section>
 
           <section className="panel">
             <div className="panel-header">
               <div className="panel-title-group">
-                <h3 className="panel-title">
-                  {lang === 'de'
-                    ? `Rangliste (${isNuts2 ? 'Top 25 Regionen' : 'Alle EU-27 Staaten'})`
-                    : `Ranking (${isNuts2 ? 'Top 25 Regions' : 'All EU-27 Countries'})`}
-                </h3>
+                <h3 className="panel-title">{rankingHeader}</h3>
                 {selectedRow && (
                   <span className="badge badge-active">
                     {selectedRow.code} · {selectedRow.label}:{' '}
@@ -393,7 +440,15 @@ export function EuropeMapView({
                   <tr>
                     <th className="num">#</th>
                     <th>Code</th>
-                    <th>{isNuts2 ? (lang === 'de' ? 'Region' : 'Region') : lang === 'de' ? 'Land' : 'Country'}</th>
+                    <th>
+                      {isNuts2
+                        ? lang === 'de'
+                          ? 'Region'
+                          : 'Region'
+                        : lang === 'de'
+                          ? 'Land'
+                          : 'Country'}
+                    </th>
                     <th className="num">{t(indicator.shortTitle, lang)}</th>
                     <th>{lang === 'de' ? 'Stand' : 'Period'}</th>
                   </tr>
@@ -429,7 +484,7 @@ export function EuropeMapView({
           </section>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
           {selectedRegionDetail && selectedRegionDetail.history.length > 0 && (
             <section className="panel">
               <div className="panel-header">

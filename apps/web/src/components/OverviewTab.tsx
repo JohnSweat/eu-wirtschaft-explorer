@@ -1,6 +1,7 @@
 import { ArrowUpRight, Terminal } from 'lucide-react';
 import {
   DATA_SOURCES,
+  EURO_AREA_CODE,
   STORY_PRESETS,
   getIndicator,
   t,
@@ -41,8 +42,8 @@ export function OverviewTab({
           <div className="panel-title-group">
             <h2 className="panel-title">
               {lang === 'de'
-                ? 'Direkteinstieg: 6 typische Fragen an die EU-Wirtschaft'
-                : 'Quick Start: 6 Key Questions on the EU Economy'}
+                ? 'Direkteinstieg: Typische Fragen an die EU-Wirtschaft'
+                : 'Quick Start: Key Questions on the EU Economy'}
             </h2>
             <span className="panel-subtitle">
               {lang === 'de'
@@ -96,14 +97,15 @@ export function OverviewTab({
             <div className="panel-title-group">
               <h2 className="panel-title">
                 {lang === 'de'
-                  ? 'Leit-Chart: Inflation (AT, DE, ES, EA20) vs. EZB-Leitzins seit 2021'
-                  : 'Benchmark View: Inflation (AT, DE, ES, EA20) vs. ECB Deposit Rate since 2021'}
+                  ? `Leit-Chart: Inflation (AT, DE, ES, ${EURO_AREA_CODE}) vs. EZB-Leitzins seit 2021`
+                  : `Benchmark View: Inflation (AT, DE, ES, ${EURO_AREA_CODE}) vs. ECB Deposit Rate since 2021`}
               </h2>
               <span className="panel-subtitle">
-                Eurostat (prc_hicp_minr) + ECB (FM/DFR)
+                Eurostat (prc_hicp_minr) + {lang === 'de' ? 'EZB' : 'ECB'} (FM/DFR)
               </span>
             </div>
             <button
+              id="overview-customize-chart-btn"
               type="button"
               className="btn btn-xs"
               onClick={() =>
@@ -111,7 +113,7 @@ export function OverviewTab({
                   tab: 'compare',
                   indicator: 'hicp_inflation',
                   overlay: 'ecb_dfr',
-                  geo: ['AT', 'DE', 'ES', 'EA20'],
+                  geo: ['AT', 'DE', 'ES', EURO_AREA_CODE],
                   from: '2021',
                 })
               }
@@ -124,7 +126,7 @@ export function OverviewTab({
             <MacroChart
               indicator={hicpDef}
               dataset={hicpDs}
-              geos={['AT', 'DE', 'ES', 'EA20']}
+              geos={['AT', 'DE', 'ES', EURO_AREA_CODE]}
               fromPeriod="2021"
               lang={lang}
               overlayIndicator={ecbDef}
@@ -146,8 +148,8 @@ export function OverviewTab({
               </h2>
               <span className="panel-subtitle">
                 {lang === 'de'
-                  ? 'Welle 1 aktiv · Welle 2 im Schema vorbereitet'
-                  : 'Wave 1 live · Wave 2 schema-ready'}
+                  ? 'Automatische Snapshots via GitHub Actions'
+                  : 'Automated snapshots via GitHub Actions'}
               </span>
             </div>
           </div>
@@ -227,8 +229,9 @@ export function OverviewTab({
                 {lang === 'de' ? 'Enthaltene MCP-Tools & Prompts' : 'Included MCP Tools & Prompts'}
               </h3>
               <p className="explainer-text mono" style={{ fontSize: '11.5px' }}>
-                list_indicators · query_series (snapshot + live) · compare_countries ·
-                compute_macro_stats (Realzins, Korrelation, Maastricht) · build_workbench_link
+                {lang === 'de'
+                  ? 'list_indicators · query_series (Snapshot + Live) · compare_countries · compute_macro_stats (Realzins, Korrelation, Maastricht) · build_workbench_link'
+                  : 'list_indicators · query_series (snapshot + live) · compare_countries · compute_macro_stats (real rate, correlation, Maastricht) · build_workbench_link'}
               </p>
             </div>
             <pre className="mcp-snippet">

@@ -34,7 +34,7 @@ Nach dem Merge auf `main` und Aktivierung von **Settings → Pages → Source: G
 | **EZB Data Portal** | 1 | `FM/...DFR.LEV`, `FM/...MRR_FR.LEV`, `EXR/M.USD.EUR.SP00.A`, `IRS/...` | Kein Key |
 | **AMECO (EU-Kommission)** | 1 | `AME` (`OVGD`, `ZUTN`, `UDGGL`, `UBLGE` bis 2028) | Kein Key |
 | **Deutsche Bundesbank** | 1 | `BBIM1` (Bauzinsen >10 J.), `BBSIS` (10J-Bund) | Kein Key |
-| **EU Vocabularies / GISCO** | 1 | `NUTS_RG_20M_2021_4326_LEVL_0` & `LEVL_2` + ISO/NUTS Cross-Walk | Kein Key |
+| **EU Vocabularies / GISCO** | 1 | `NUTS_RG_20M_2024_4326_LEVL_0` & `LEVL_2` + ISO/NUTS Cross-Walk | Kein Key |
 | **OECD Data Explorer** | 2 | Composite Leading Indicators (`DF_CLI`, aktivierbar mit `--include-wave2`) | Kein Key |
 | **Destatis GENESIS v5.1** | 2 | DE-VPI-Detaildaten (`61111-0002`, aktiv per `DESTATIS_API_TOKEN`) | Kostenloser Token |
 

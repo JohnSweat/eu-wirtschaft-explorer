@@ -7,9 +7,9 @@ import {
 import { fetchJsonWithRetry } from '../fetch-utils.js';
 
 const GISCO_NUTS0_URL =
-  'https://gisco-services.ec.europa.eu/distribution/v2/nuts/geojson/NUTS_RG_20M_2021_4326_LEVL_0.geojson';
+  'https://gisco-services.ec.europa.eu/distribution/v2/nuts/geojson/NUTS_RG_20M_2024_4326_LEVL_0.geojson';
 const GISCO_NUTS2_URL =
-  'https://gisco-services.ec.europa.eu/distribution/v2/nuts/geojson/NUTS_RG_20M_2021_4326_LEVL_2.geojson';
+  'https://gisco-services.ec.europa.eu/distribution/v2/nuts/geojson/NUTS_RG_20M_2024_4326_LEVL_2.geojson';
 
 interface GeoJsonFeature {
   type: 'Feature';

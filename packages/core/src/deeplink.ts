@@ -1,10 +1,20 @@
-import { WorkbenchStateSchema, type WorkbenchState } from './schemas.js';
+import { LocaleSchema } from './i18n.js';
+import {
+  WorkbenchStateSchema,
+  WorkbenchTabSchema,
+  type WorkbenchState,
+} from './schemas.js';
+import { INDICATOR_MAP } from './catalog.js';
 import { normalizeGeoCode } from './vocabulary.js';
 
 export const DEFAULT_GITHUB_PAGES_URL =
   'https://johnsweat.github.io/eu-wirtschaft-explorer/';
 
 export const DEFAULT_WORKBENCH_STATE: WorkbenchState = WorkbenchStateSchema.parse({});
+
+function dedupeGeos(geos: readonly string[]): string[] {
+  return Array.from(new Set(geos.map(normalizeGeoCode)));
+}
 
 /**
  * Builds a shareable Workbench URL (used by both the Web UI and MCP deep-link tool).
@@ -25,6 +35,9 @@ export function buildWorkbenchUrl(
   if (merged.tab === 'map') {
     url.searchParams.set('mapMode', merged.mapMode);
     url.searchParams.set('mapIndicator', merged.mapIndicator);
+    if (merged.mapMode === 'nuts2' && merged.mapCountry && merged.mapCountry !== 'ALL') {
+      url.searchParams.set('mapCountry', normalizeGeoCode(merged.mapCountry));
+    }
   } else {
     url.searchParams.set('indicator', merged.indicator);
     if (merged.overlay) {
@@ -32,8 +45,9 @@ export function buildWorkbenchUrl(
     } else {
       url.searchParams.set('overlay', 'none');
     }
-    if (merged.geo.length > 0) {
-      url.searchParams.set('geo', merged.geo.map(normalizeGeoCode).join(','));
+    const cleanGeos = dedupeGeos(merged.geo);
+    if (cleanGeos.length > 0) {
+      url.searchParams.set('geo', cleanGeos.join(','));
     }
     url.searchParams.set('from', merged.from);
   }
@@ -42,40 +56,71 @@ export function buildWorkbenchUrl(
 }
 
 /**
- * Parses URL query parameters back into a validated WorkbenchState.
+ * Parses URL query parameters resiliently field-by-field so a single malformed parameter
+ * never discards valid parameters, and rejects unknown/mismatched indicators cleanly.
  */
 export function parseWorkbenchSearch(search: string): WorkbenchState {
   const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`);
+  const out: WorkbenchState = { ...DEFAULT_WORKBENCH_STATE, geo: [...DEFAULT_WORKBENCH_STATE.geo] };
 
-  const rawTab = params.get('tab');
-  const rawIndicator = params.get('indicator');
-  const rawOverlay = params.get('overlay');
-  const rawGeo = params.get('geo');
-  const rawFrom = params.get('from');
+  const tabParsed = WorkbenchTabSchema.safeParse(params.get('tab'));
+  if (tabParsed.success) out.tab = tabParsed.data;
+
+  const langParsed = LocaleSchema.safeParse(params.get('lang'));
+  if (langParsed.success) out.lang = langParsed.data;
+
   const rawMapMode = params.get('mapMode');
-  const rawMapIndicator = params.get('mapIndicator');
-  const rawLang = params.get('lang');
+  if (rawMapMode === 'eu27' || rawMapMode === 'nuts2') {
+    out.mapMode = rawMapMode;
+  }
 
-  const parsedGeo = rawGeo
-    ? rawGeo
+  const rawMapCountry = params.get('mapCountry');
+  if (rawMapCountry) {
+    const upper = rawMapCountry.trim().toUpperCase();
+    out.mapCountry = upper === 'ALL' ? 'ALL' : normalizeGeoCode(upper);
+  }
+
+  const rawMapIndicator = params.get('mapIndicator');
+  if (rawMapIndicator && INDICATOR_MAP.has(rawMapIndicator)) {
+    const def = INDICATOR_MAP.get(rawMapIndicator)!;
+    if ((out.mapMode === 'nuts2' && def.isRegional) || (out.mapMode === 'eu27' && !def.isRegional)) {
+      out.mapIndicator = rawMapIndicator;
+    }
+  }
+
+  const rawIndicator = params.get('indicator');
+  if (rawIndicator && INDICATOR_MAP.has(rawIndicator)) {
+    const def = INDICATOR_MAP.get(rawIndicator)!;
+    // Never allow a regional NUTS-2 dataset as a time-series indicator on Compare/Forecasts
+    if (!def.isRegional) {
+      out.indicator = rawIndicator;
+    }
+  }
+
+  const rawOverlay = params.get('overlay');
+  if (rawOverlay !== null) {
+    if (rawOverlay === 'none' || rawOverlay === '') {
+      out.overlay = null;
+    } else if (INDICATOR_MAP.has(rawOverlay) && !INDICATOR_MAP.get(rawOverlay)!.isRegional) {
+      out.overlay = rawOverlay;
+    }
+  }
+
+  const rawGeo = params.get('geo');
+  if (rawGeo) {
+    const parsedGeo = dedupeGeos(
+      rawGeo
         .split(',')
         .map((c) => c.trim())
         .filter(Boolean)
-        .map(normalizeGeoCode)
-    : undefined;
-
-  const candidate: Record<string, unknown> = {};
-  if (rawTab) candidate.tab = rawTab;
-  if (rawIndicator) candidate.indicator = rawIndicator;
-  if (rawOverlay !== null) {
-    candidate.overlay = rawOverlay === 'none' || rawOverlay === '' ? null : rawOverlay;
+    );
+    if (parsedGeo.length > 0) out.geo = parsedGeo;
   }
-  if (parsedGeo && parsedGeo.length > 0) candidate.geo = parsedGeo;
-  if (rawFrom && /^\d{4}(-\d{2})?$/.test(rawFrom)) candidate.from = rawFrom;
-  if (rawMapMode) candidate.mapMode = rawMapMode;
-  if (rawMapIndicator) candidate.mapIndicator = rawMapIndicator;
-  if (rawLang) candidate.lang = rawLang;
 
-  const result = WorkbenchStateSchema.safeParse(candidate);
-  return result.success ? result.data : DEFAULT_WORKBENCH_STATE;
+  const rawFrom = params.get('from');
+  if (rawFrom && /^\d{4}(-(0[1-9]|1[0-2])|-Q[1-4])?$/.test(rawFrom)) {
+    out.from = rawFrom;
+  }
+
+  return out;
 }
