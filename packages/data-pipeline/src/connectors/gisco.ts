@@ -4,7 +4,7 @@ import {
   normalizeGeoCode,
   toEurostatGeo,
 } from '@eu-wirtschaft/core';
-import { fetchJsonWithRetry } from '../fetch-utils.js';
+import { fetchJsonWithRetry, sanitizeLabel, type FetchOptions } from '../fetch-utils.js';
 
 const GISCO_NUTS0_URL =
   'https://gisco-services.ec.europa.eu/distribution/v2/nuts/geojson/NUTS_RG_20M_2024_4326_LEVL_0.geojson';
@@ -19,7 +19,7 @@ interface GeoJsonFeature {
     | { type: 'MultiPolygon'; coordinates: number[][][][] };
 }
 
-interface GeoJsonFeatureCollection {
+export interface GeoJsonFeatureCollection {
   type: 'FeatureCollection';
   features: GeoJsonFeature[];
 }
@@ -27,7 +27,7 @@ interface GeoJsonFeatureCollection {
 const EU27_GISCO_CODES = new Set(EU27_COUNTRY_CODES.map(toEurostatGeo));
 
 /**
- * Checks whether a single polygon ring lies inside continental Europe (+ Cyprus/Iceland/Nordics)
+ * Checks whether a single polygon ring lies inside continental Europe (+ Cyprus/Nordics)
  * so overseas departments (French Guiana, Réunion, Canary Islands, Azores) don't distort map zoom.
  */
 function isRingInContinentalEurope(ring: number[][]): boolean {
@@ -82,13 +82,16 @@ function clipFeatureToEurope(feature: GeoJsonFeature): GeoJsonFeature | null {
   return null;
 }
 
-export async function fetchGiscoEu27CountriesGeoJson(): Promise<GeoJsonFeatureCollection> {
+export async function fetchGiscoEu27CountriesGeoJson(
+  fetchOptions?: FetchOptions
+): Promise<GeoJsonFeatureCollection> {
   const raw = await fetchJsonWithRetry<GeoJsonFeatureCollection>(GISCO_NUTS0_URL, {
     timeoutMs: 30_000,
+    ...fetchOptions,
   });
 
   const features: GeoJsonFeature[] = [];
-  for (const f of raw.features) {
+  for (const f of raw.features ?? []) {
     const rawCode = String(f.properties.CNTR_CODE ?? f.properties.NUTS_ID ?? '');
     if (!EU27_GISCO_CODES.has(rawCode)) continue;
     const clipped = clipFeatureToEurope(f);
@@ -97,25 +100,32 @@ export async function fetchGiscoEu27CountriesGeoJson(): Promise<GeoJsonFeatureCo
     features.push({
       type: 'Feature',
       properties: {
-        // Apache ECharts binds series data by properties.name
         name: canonical,
         code: canonical,
-        label: String(f.properties.NAME_LATN ?? canonical),
+        label: sanitizeLabel(String(f.properties.NAME_LATN ?? canonical), canonical),
       },
       geometry: clipped.geometry,
     });
   }
 
+  if (features.length < 27) {
+    throw new Error(`GISCO NUTS-0 validation failed: expected 27 EU countries, got ${features.length}`);
+  }
+
+  features.sort((a, b) => String(a.properties.name).localeCompare(String(b.properties.name)));
   return { type: 'FeatureCollection', features };
 }
 
-export async function fetchGiscoEu27Nuts2GeoJson(): Promise<GeoJsonFeatureCollection> {
+export async function fetchGiscoEu27Nuts2GeoJson(
+  fetchOptions?: FetchOptions
+): Promise<GeoJsonFeatureCollection> {
   const raw = await fetchJsonWithRetry<GeoJsonFeatureCollection>(GISCO_NUTS2_URL, {
     timeoutMs: 35_000,
+    ...fetchOptions,
   });
 
   const features: GeoJsonFeature[] = [];
-  for (const f of raw.features) {
+  for (const f of raw.features ?? []) {
     const cntr = String(f.properties.CNTR_CODE ?? '');
     const nutsId = String(f.properties.NUTS_ID ?? '');
     if (!EU27_GISCO_CODES.has(cntr) || nutsId.length !== 4) continue;
@@ -127,11 +137,19 @@ export async function fetchGiscoEu27Nuts2GeoJson(): Promise<GeoJsonFeatureCollec
         name: nutsId,
         nutsId,
         countryCode: normalizeGeoCode(cntr),
-        label: DE_NUTS2_LABELS[nutsId] ?? String(f.properties.NAME_LATN ?? nutsId),
+        label: sanitizeLabel(
+          DE_NUTS2_LABELS[nutsId] ?? String(f.properties.NAME_LATN ?? nutsId),
+          nutsId
+        ),
       },
       geometry: clipped.geometry,
     });
   }
 
+  if (features.length < 230) {
+    throw new Error(`GISCO NUTS-2 validation failed: expected >= 230 polygons, got ${features.length}`);
+  }
+
+  features.sort((a, b) => String(a.properties.name).localeCompare(String(b.properties.name)));
   return { type: 'FeatureCollection', features };
 }

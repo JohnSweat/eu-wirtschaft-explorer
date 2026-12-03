@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { GLOSSARY_ENTRIES, t, type Locale } from '@eu-wirtschaft/core';
 
@@ -16,27 +16,53 @@ export function GlossaryDrawer({
   onClose,
 }: GlossaryDrawerProps) {
   const [query, setQuery] = useState('');
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
 
+  // Reset search text strictly on open transitions (never tied to onClose identity, WEB-15)
   useEffect(() => {
-    if (!open) return;
-    // Always reset stale search text when reopening drawer (W1-M6)
-    setQuery('');
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+    if (open) {
+      setQuery('');
+    }
+  }, [open]);
+
+  // Native <dialog> modal lifecycle with focus trap & opener focus restoration (WEB-06)
+  useEffect(() => {
+    const dlg = dialogRef.current;
+    if (!dlg) return;
+
+    if (open) {
+      openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      if (!dlg.open) {
+        if (typeof dlg.showModal === 'function') {
+          dlg.showModal();
+        } else {
+          dlg.setAttribute('open', '');
+        }
+      }
+      if (!highlightId) {
+        searchInputRef.current?.focus();
+      }
+    } else if (dlg.open || dlg.hasAttribute('open')) {
+      if (typeof dlg.close === 'function') {
+        dlg.close();
+      } else {
+        dlg.removeAttribute('open');
+      }
+      openerRef.current?.focus();
+    }
+  }, [open, highlightId]);
 
   useEffect(() => {
     if (open && highlightId) {
       setQuery('');
       const el = document.getElementById(`glossary-entry-${highlightId}`);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'auto', block: 'center' });
+      }
     }
   }, [open, highlightId]);
-
-  if (!open) return null;
 
   const q = query.trim().toLowerCase();
   const filtered = GLOSSARY_ENTRIES.filter((entry) => {
@@ -50,79 +76,86 @@ export function GlossaryDrawer({
   });
 
   return (
-    <div
-      className="drawer-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={lang === 'de' ? 'Wirtschafts-Glossar' : 'Economics Glossary'}
+    <dialog
+      ref={dialogRef}
+      className="drawer-dialog"
+      aria-labelledby="glossary-dialog-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === dialogRef.current) onClose();
       }}
     >
-      <div className="drawer-panel">
-        <div className="drawer-header">
-          <div>
-            <h2 className="panel-title">
-              {lang === 'de'
-                ? 'Leicht verständliches Wirtschafts-Glossar'
-                : 'Plain-Language Economics Glossary'}
-            </h2>
-            <div className="panel-subtitle">
-              {lang === 'de'
-                ? 'Alle Fachbegriffe & EU-API-Standards einfach erklärt'
-                : 'Key economic concepts & EU open-data standards explained simply'}
+      {open && (
+        <div className="drawer-panel">
+          <div className="drawer-header">
+            <div>
+              <h2 id="glossary-dialog-title" className="panel-title">
+                {lang === 'de'
+                  ? 'Leicht verständliches Wirtschafts-Glossar'
+                  : 'Plain-Language Economics Glossary'}
+              </h2>
+              <div className="panel-subtitle">
+                {lang === 'de'
+                  ? 'Alle Fachbegriffe & EU-API-Standards einfach erklärt'
+                  : 'Key economic concepts & EU open-data standards explained simply'}
+              </div>
             </div>
+            <button
+              id="close-glossary-btn"
+              type="button"
+              className="btn btn-ghost btn-xs"
+              onClick={onClose}
+              aria-label={lang === 'de' ? 'Glossar schließen' : 'Close glossary'}
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
           </div>
-          <button
-            id="close-glossary-btn"
-            type="button"
-            className="btn btn-ghost btn-xs"
-            onClick={onClose}
-            aria-label={lang === 'de' ? 'Glossar schließen' : 'Close glossary'}
-          >
-            <X size={15} />
-          </button>
-        </div>
 
-        <div className="drawer-search">
-          <input
-            id="glossary-search-input"
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={
-              lang === 'de'
-                ? 'Begriff suchen (z. B. Realzins, HVPI, NUTS-2, Maastricht)…'
-                : 'Search term (e.g. Real rate, HICP, NUTS-2, Maastricht)…'
-            }
-          />
-        </div>
+          <div className="drawer-search">
+            <input
+              ref={searchInputRef}
+              id="glossary-search-input"
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label={lang === 'de' ? 'Glossar durchsuchen' : 'Search glossary'}
+              placeholder={
+                lang === 'de'
+                  ? 'Begriff suchen (z. B. Realzins, HVPI, NUTS-2, Maastricht)…'
+                  : 'Search term (e.g. Real rate, HICP, NUTS-2, Maastricht)…'
+              }
+            />
+          </div>
 
-        <div className="drawer-body">
-          {filtered.length === 0 ? (
-            <div className="loading-bar">
-              {lang === 'de'
-                ? `Kein Glossar-Eintrag für „${query}“ gefunden.`
-                : `No glossary entries found matching “${query}”.`}
-            </div>
-          ) : (
-            filtered.map((entry) => (
-              <article
-                key={entry.id}
-                id={`glossary-entry-${entry.id}`}
-                className={`glossary-card ${highlightId === entry.id ? 'highlighted' : ''}`}
-              >
-                <h3>{t(entry.term, lang)}</h3>
-                <p>{t(entry.summary, lang)}</p>
-                <div className="glossary-example">
-                  <strong>{lang === 'de' ? 'Alltagsbeispiel: ' : 'Everyday example: '}</strong>
-                  {t(entry.everydayExample, lang)}
-                </div>
-              </article>
-            ))
-          )}
+          <div className="drawer-body">
+            {filtered.length === 0 ? (
+              <div className="loading-bar">
+                {lang === 'de'
+                  ? `Kein Glossar-Eintrag für „${query}“ gefunden.`
+                  : `No glossary entries found matching “${query}”.`}
+              </div>
+            ) : (
+              filtered.map((entry) => (
+                <article
+                  key={entry.id}
+                  id={`glossary-entry-${entry.id}`}
+                  className={`glossary-card ${highlightId === entry.id ? 'highlighted' : ''}`}
+                >
+                  <h3>{t(entry.term, lang)}</h3>
+                  <p>{t(entry.summary, lang)}</p>
+                  <div className="glossary-example">
+                    <strong>{lang === 'de' ? 'Alltagsbeispiel: ' : 'Everyday example: '}</strong>
+                    {t(entry.everydayExample, lang)}
+                  </div>
+                </article>
+              ))
+            )}
+          </div>
         </div>
-      </div>
-    </div>
+      )}
+    </dialog>
   );
 }

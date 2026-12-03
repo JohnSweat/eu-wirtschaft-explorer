@@ -51,9 +51,7 @@ export const STORY_PRESETS: readonly StoryPreset[] = [
     },
     targetState: {
       tab: 'germany',
-      indicator: 'de_mortgage_10y',
-      overlay: 'ecb_dfr',
-      geo: ['DE'],
+      deFocus: 'rates',
       from: '2019',
     },
   },
@@ -74,8 +72,7 @@ export const STORY_PRESETS: readonly StoryPreset[] = [
     },
     targetState: {
       tab: 'forecasts',
-      indicator: 'ameco_gdp_growth',
-      overlay: null,
+      fcIndicator: 'ameco_gdp_growth',
       geo: ['DE', 'AT', 'ES', 'FR', 'PL', 'EA21'],
       from: '2018',
     },
@@ -88,8 +85,8 @@ export const STORY_PRESETS: readonly StoryPreset[] = [
       en: 'Maastricht Check to 2028: Public Debt & Deficits',
     },
     summary: {
-      de: 'Welche EU-Volkswirtschaften bleiben nahe der 60-%-Schuldenmarke – und wo steigen die Defizite über −3 %?',
-      en: 'Which EU economies stay near the 60% debt benchmark—and where do deficits exceed −3% of GDP?',
+      de: 'Welche EU-Volkswirtschaften bleiben nahe der 60-%-Schuldenmarke – und wo übersteigen Defizite 3 % (Saldo unter −3 %)?',
+      en: 'Which EU economies stay near the 60% debt benchmark—and where do deficits exceed 3% of GDP (balance below −3%)?',
     },
     takeawayHint: {
       de: 'Inklusive Maastricht-Referenzlinien (60 % Schuldenquote / −3 % Defizit) bis 2028.',
@@ -97,8 +94,7 @@ export const STORY_PRESETS: readonly StoryPreset[] = [
     },
     targetState: {
       tab: 'forecasts',
-      indicator: 'ameco_debt_gdp',
-      overlay: null,
+      fcIndicator: 'ameco_debt_gdp',
       geo: ['DE', 'AT', 'FR', 'IT', 'ES', 'EA21'],
       from: '2015',
     },
@@ -145,11 +141,12 @@ export const STORY_PRESETS: readonly StoryPreset[] = [
       tab: 'map',
       mapMode: 'nuts2',
       mapIndicator: 'nuts2_gdp_per_capita',
+      mapCountry: 'ALL',
     },
   },
   {
     id: 'oecd-cli-global',
-    tag: { de: 'Welle 2 · OECD Frühindikatoren', en: 'Wave 2 · OECD Leading Indicators' },
+    tag: { de: 'OECD Frühindikatoren', en: 'OECD Leading Indicators' },
     title: {
       de: 'Konjunktur-Frühindikator (OECD CLI): EU vs. USA, UK & Japan',
       en: 'Economic Leading Indicator (OECD CLI): EU vs. US, UK & Japan',
@@ -159,8 +156,8 @@ export const STORY_PRESETS: readonly StoryPreset[] = [
       en: 'Where is the cycle turning 6–9 months ahead of GDP? Compare Germany & France directly against the US, UK, Japan, and G7.',
     },
     takeawayHint: {
-      de: 'Live-OECD-SDMX-Daten mit Langfrist-Trendlinie bei 100.',
-      en: 'Live OECD SDMX leading indicators anchored at the 100 long-term trend.',
+      de: 'Wöchentlich aktualisierte OECD-SDMX-Daten mit Langfrist-Trendlinie bei 100.',
+      en: 'Weekly refreshed OECD SDMX leading indicators anchored at the 100 long-term trend.',
     },
     targetState: {
       tab: 'compare',
@@ -172,22 +169,22 @@ export const STORY_PRESETS: readonly StoryPreset[] = [
   },
   {
     id: 'inflation-drivers-basket',
-    tag: { de: 'Welle 2 · Warenkorb-Treiber', en: 'Wave 2 · Inflation Drivers' },
+    tag: { de: 'HVPI-Hauptgruppen', en: 'HICP Main Components' },
     title: {
-      de: 'Was treibt die Inflation? Energie, Lebensmittel, Dienste & Kernrate',
-      en: 'What Drives Inflation? Energy, Food, Services & Core Rate',
+      de: 'Was treibt die Inflation? Energie, Lebensmittel, Industriegüter & Dienste',
+      en: 'What Drives Inflation? Energy, Food, Industrial Goods & Services',
     },
     summary: {
-      de: 'Zerlege die Gesamtinflation in ihre 4 wichtigsten Alltagskomponenten und sieh sofort, was Preise aktuell treibt oder bremst.',
-      en: 'Decompose headline inflation into its 4 core everyday drivers to see what currently pushes prices up or pulls them down.',
+      de: 'Vergleiche die Teuerungsraten der 4 offiziellen HVPI-Hauptgruppen plus Gesamt- und Kernrate – und erkenne sofort, welche Gruppen aktuell treiben.',
+      en: 'Compare year-on-year inflation across all 4 official HICP main components alongside headline and core rates to see what drives prices now.',
     },
     takeawayHint: {
-      de: 'Direkte Warenkorb-Zerlegung (Eurostat ECOICOP v2) + Destatis-Status.',
-      en: 'Live basket breakdown (Eurostat ECOICOP v2) + Destatis GENESIS connector.',
+      de: 'Alle 4 disjunkten HVPI-Hauptgruppen (Eurostat ECOICOP v2) + Kernrate & Destatis-Status.',
+      en: 'All 4 disjoint HICP main components (Eurostat ECOICOP v2) + Core rate & Destatis status.',
     },
     targetState: {
       tab: 'germany',
-      indicator: 'hicp_core',
+      deFocus: 'drivers',
       from: '2021',
     },
   },

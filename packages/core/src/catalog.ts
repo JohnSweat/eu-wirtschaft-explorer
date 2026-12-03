@@ -122,6 +122,7 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     isForecastCapable: false,
     isOverlayFriendly: true,
     higherIsBetter: false,
+    targetValue: 2.0,
     defaultGeo: ['AT', 'DE', 'ES', 'EA21'],
     title: { de: 'Inflation (HVPI, Gesamtindex)', en: 'Inflation (HICP, All-Items)' },
     shortTitle: { de: 'Inflation (HVPI)', en: 'Inflation (HICP)' },
@@ -200,8 +201,8 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
       en: 'The rate at which commercial banks can borrow regular one-week liquidity from the ECB.',
     },
     whyItMatters: {
-      de: 'Er liegt stets knapp oberhalb der Einlagefazilität und bildet die obere Mitte des EZB-Zinskorridors.',
-      en: 'It sits just above the Deposit Facility Rate and defines the center of the ECB’s rate corridor.',
+      de: 'Er liegt stets knapp oberhalb der Einlagefazilität und bildet die Mitte des EZB-Zinskorridors (unterhalb der Spitzenrefinanzierungsfazilität).',
+      en: 'It sits just above the Deposit Facility Rate and forms the middle of the ECB’s rate corridor (below the Marginal Lending Facility).',
     },
     howToRead: {
       de: 'Seit September 2024 beträgt der Abstand zur Einlagefazilität nur noch 0,15 Prozentpunkte statt zuvor 0,50.',
@@ -301,8 +302,8 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
       en: 'Volume-weighted effective interest rate on new German residential mortgages with over 10 years of initial rate fixation.',
     },
     whyItMatters: {
-      de: 'Schon 1 Prozentpunkt mehr Bauzins erhöht die monatliche Rate für einen 300.000-€-Kredit um rund 250 € – entscheidend für Immobilienmarkt und Neubau.',
-      en: 'Every 1 percentage point increase adds roughly €250/month on a €300k mortgage—directly shaping housing affordability.',
+      de: 'Schon 1 Prozentpunkt mehr Bauzins bedeutet bei einem 300.000-€-Kredit rund 250 € höhere Zinskosten im ersten Monat – entscheidend für Immobilienmarkt und Neubau.',
+      en: 'Every 1 percentage point increase adds roughly €250 in first-month interest on a €300k mortgage—directly shaping housing affordability.',
     },
     howToRead: {
       de: 'Bauzinsen orientieren sich stärker an 10-jährigen Bundesanleihen und Pfandbriefen als direkt am kurzfristigen EZB-Leitzins.',
@@ -319,27 +320,27 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     frequency: 'M',
     unit: 'pct',
     unitLabel: { de: '% p.a.', en: '% p.a.' },
-    datasetCode: 'BBSIS/M.I.ZST.ZI.EUR.S1311.B.A604.R10XX.R.A.A._Z._Z.A',
-    apiEndpointHint: 'Bundesbank /rest/data/BBSIS/M.I.ZST.ZI.EUR.S1311.B.A604.R10XX.R.A.A._Z._Z.A',
+    datasetCode: 'BBSIS/D.I.ZST.ZI.EUR.S1311.B.A604.R10XX.R.A.A._Z._Z.A',
+    apiEndpointHint: 'Bundesbank /rest/data/BBSIS/D.I.ZST.ZI.EUR.S1311.B.A604.R10XX.R.A.A._Z._Z.A (Monatsmittel)',
     sourceUrl: 'https://www.bundesbank.de/de/statistiken/geld-und-kapitalmaerkte/zinssaetze-und-renditen/taegliche-zinsstruktur-am-rentenmarkt-650724',
     isRegional: false,
     isForecastCapable: false,
     isOverlayFriendly: true,
     higherIsBetter: null,
     defaultGeo: ['DE'],
-    title: { de: '10-Jahres-Bundesanleihe (Rendite)', en: '10-Year German Bund Yield' },
+    title: { de: '10-Jahres-Bundesanleihe (Rendite, Monatsmittel)', en: '10-Year German Bund Yield (Monthly Avg.)' },
     shortTitle: { de: '10J-Bund-Rendite', en: '10Y Bund Yield' },
     shortExplanation: {
-      de: 'Marktrendite für deutsche Staatsanleihen mit 10 Jahren Restlaufzeit – gilt als der zentrale „risikofreie“ Referenzzins im gesamten Euroraum.',
-      en: 'Market yield on 10-year German federal bonds—widely used as the Euro Area’s benchmark “risk-free” long-term rate.',
+      de: 'Monatsdurchschnitt der täglichen Bundesbank-Zinsstrukturkurve (BBSIS) für 10-jährige Bundeswertpapiere – der zentrale „risikofreie“ Referenzzins im Euroraum.',
+      en: 'Monthly average of the daily Bundesbank yield curve (BBSIS) for 10-year federal securities—the Euro Area’s benchmark “risk-free” long-term rate.',
     },
     whyItMatters: {
       de: 'Alle langfristigen Kredite (inkl. Baufinanzierungen) sowie die Zinsaufschläge anderer EU-Staaten werden gegen die 10J-Bundesanleihe gepreist.',
       en: 'Long-term loans (including mortgages) and sovereign risk spreads across Europe are priced relative to the 10Y Bund.',
     },
     howToRead: {
-      de: 'Steigt die Rendite, erwarten Märkte höhere Inflation, mehr Staatsverschuldung oder dauerhaft höhere Leitzinsen.',
-      en: 'Rising yields signal expectations of higher inflation, heavier bond supply, or higher-for-longer policy rates.',
+      de: 'Steigt die Rendite, erwarten Märkte höhere Inflation, mehr Staatsverschuldung oder dauerhaft höhere Leitzinsen. Monatsmittel ermöglicht direkten Vergleich mit EZB-IRS-Reihen.',
+      en: 'Rising yields signal expectations of higher inflation, heavier bond supply, or higher-for-longer policy rates. Monthly averaging matches ECB IRS conventions.',
     },
     referenceLines: [
       { value: 0, label: { de: '0 %-Linie', en: '0% line' }, tone: 'neutral' },
@@ -373,8 +374,8 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
       en: 'The spread over Germany directly reflects the credit and fiscal risk premium investors demand from each sovereign.',
     },
     howToRead: {
-      de: 'Engere Abstände zwischen Ländern bedeuten hohe Finanzmarkt-Ruhe; wachsende Spreads deuten auf Haushaltssorgen hin.',
-      en: 'Tighter spreads signal calm bond markets; widening spreads reflect heightened fiscal or political risk concerns.',
+      de: 'Engere Abstände zwischen Ländern bedeuten hohe Finanzmarkt-Ruhe; wachsende Spreads deuten auf Haushaltssorgen hin. In kleineren Märkten (z. B. BG, LT) kann die EZB Primärmarkt- oder letzte Emissionsrenditen fortschreiben.',
+      en: 'Tighter spreads signal calm bond markets; widening spreads reflect fiscal risk concerns. In smaller bond markets (e.g. BG, LT), the ECB may report primary-market or carried-forward issuance yields.',
     },
     referenceLines: [],
     glossaryIds: ['staatsanleihenrendite', 'maastricht_schulden'],
@@ -540,12 +541,12 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
       en: 'General government net lending (+) or borrowing (−) as a share of GDP.',
     },
     whyItMatters: {
-      de: 'Überschreitet das Defizit dauerhaft −3 % des BIP, kann die EU-Kommission ein Defizitverfahren (EDP) einleiten.',
-      en: 'Deficits persistently beyond −3% of GDP can trigger an EU Excessive Deficit Procedure (EDP).',
+      de: 'Überschreitet das Defizit dauerhaft 3 % des BIP (Haushaltssaldo unter −3,0 %), kann die EU-Kommission ein Defizitverfahren (EDP, Art. 126 AEUV) einleiten.',
+      en: 'When the deficit persistently exceeds 3% of GDP (fiscal balance below −3.0%), the European Commission can trigger an Excessive Deficit Procedure (EDP).',
     },
     howToRead: {
-      de: 'Die Warnlinie liegt beim Maastricht-Kriterium von −3,0 % des BIP; Werte über 0 % bedeuten einen Haushaltsüberschuss.',
-      en: 'The warning line sits at the Maastricht −3.0% benchmark; values above 0% indicate a budget surplus.',
+      de: 'Die Warnlinie liegt beim Maastricht-Kriterium von −3,0 % des BIP (Defizit = 3 %); Werte über 0 % bedeuten einen Haushaltsüberschuss.',
+      en: 'The warning line sits at the Maastricht −3.0% balance benchmark (3% deficit); values above 0% indicate a budget surplus.',
     },
     referenceLines: [
       { value: -3, label: { de: 'Maastricht-Defizitgrenze (−3 %)', en: 'Maastricht Limit (−3%)' }, tone: 'warning' },
@@ -670,12 +671,13 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     isForecastCapable: false,
     isOverlayFriendly: true,
     higherIsBetter: false,
+    targetValue: 2.0,
     defaultGeo: ['DE', 'AT', 'ES', 'EA21'],
     title: { de: 'Kerninflation (HVPI ohne Energie & Lebensmittel)', en: 'Core Inflation (HICP ex. Energy & Food)' },
     shortTitle: { de: 'Kerninflation (HVPI)', en: 'Core Inflation (HICP)' },
     shortExplanation: {
-      de: 'Misst die zugrunde liegende Inflation ohne stark schwankende Energie- und Lebensmittelpreise – die wichtigste Richtschnur der EZB.',
-      en: 'Measures underlying inflation excluding volatile energy and food prices—the ECB’s primary gauge of persistent price pressure.',
+      de: 'Misst die zugrunde liegende Teuerung ohne schwankungsanfällige Energie- und Lebensmittelpreise (Industriegüter o. E. + Dienstleistungen) – wichtiger Indikator für anhaltenden Preisdruck neben dem formalen 2,0-%-Gesamt-HVPI-Ziel der EZB.',
+      en: 'Measures underlying inflation excluding volatile energy and food prices (non-energy industrial goods + services)—a key gauge of persistent price pressure alongside the ECB’s formal 2.0% headline HICP target.',
     },
     whyItMatters: {
       de: 'Selbst wenn Benzin oder Strom billiger werden, zeigt eine hartnäckige Kerninflation, dass Löhne und Dienstleistungspreise weiter treiben.',
@@ -761,6 +763,41 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     glossaryIds: ['hvpi', 'kerninflation'],
   },
   {
+    id: 'hicp_neig',
+    source: 'eurostat',
+    wave: 2,
+    category: 'prices_rates',
+    frequency: 'M',
+    unit: 'pct',
+    unitLabel: { de: '% zum Vorjahr', en: '% YoY' },
+    datasetCode: 'prc_hicp_minr (IGD_NNRG)',
+    apiEndpointHint: 'Eurostat /data/prc_hicp_minr?unit=RCH_A&coicop18=IGD_NNRG',
+    sourceUrl: 'https://ec.europa.eu/eurostat/databrowser/product/view/prc_hicp_minr',
+    isRegional: false,
+    isForecastCapable: false,
+    isOverlayFriendly: true,
+    higherIsBetter: false,
+    defaultGeo: ['DE', 'AT', 'ES', 'EA21'],
+    title: { de: 'Industriegüter ohne Energie (HVPI / NEIG)', en: 'Non-Energy Industrial Goods (HICP / NEIG)' },
+    shortTitle: { de: 'Industriegüter o. E.', en: 'Ind. Goods ex. Energy' },
+    shortExplanation: {
+      de: 'Jährliche Preisveränderung für langlebige und kurzlebige Konsumgüter wie Kleidung, Möbel, Elektronik und Pkw – bildet zusammen mit Dienstleistungen die Kerninflation.',
+      en: 'Annual price change for consumer goods such as apparel, furniture, electronics, and cars—together with services, it forms Core HICP.',
+    },
+    whyItMatters: {
+      de: 'Reagiert stark auf globale Lieferketten, Frachtraten und Wechselkurse – komplettiert die vier disjunkten HVPI-Hauptkomponenten.',
+      en: 'Strongly reflects global supply chains, freight costs, and exchange rates—completing the four disjoint Eurostat HICP components.',
+    },
+    howToRead: {
+      de: 'Nach dem Lieferketten-Schub 2022–2023 kühlt diese Gruppe deutlich schneller ab als lohnintensive Dienstleistungen.',
+      en: 'Following the 2022–2023 supply-chain surge, goods inflation typically cools much faster than wage-intensive services.',
+    },
+    referenceLines: [
+      { value: 2.0, label: { de: '2,0 %-Marke', en: '2.0% mark' }, tone: 'target' },
+    ],
+    glossaryIds: ['kerninflation', 'hvpi'],
+  },
+  {
     id: 'hicp_services',
     source: 'eurostat',
     wave: 2,
@@ -796,7 +833,7 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     glossaryIds: ['kerninflation', 'hvpi'],
   },
   {
-    id: 'destatis_cpi_energy',
+    id: 'destatis_cpi',
     source: 'destatis',
     wave: 2,
     category: 'prices_rates',
@@ -804,7 +841,7 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     unit: 'pct',
     unitLabel: { de: '% zum Vorjahr (DE)', en: '% YoY (DE)' },
     datasetCode: '61111-0002',
-    apiEndpointHint: 'Destatis GENESIS REST v5.1 /data/tablefile (61111-0002)',
+    apiEndpointHint: 'Destatis GENESIS REST v5.1 POST /data/tablefile (61111-0002)',
     sourceUrl: 'https://www.destatis.de/DE/Service/OpenData/genesis-api-webservice-oberflaeche.html',
     isRegional: false,
     isForecastCapable: false,
@@ -814,8 +851,8 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     title: { de: 'Destatis Verbraucherpreisindex (DE, GENESIS)', en: 'Destatis Consumer Price Index (DE, GENESIS)' },
     shortTitle: { de: 'Destatis VPI (DE)', en: 'Destatis CPI (DE)' },
     shortExplanation: {
-      de: 'Nationaler deutscher Verbraucherpreisindex (VPI) direkt aus GENESIS-Online – ergänzt den harmonisierten EU-HVPI um die amtliche deutsche Messreihe.',
-      en: 'National German Consumer Price Index (CPI) directly from GENESIS-Online—complementing Eurostat HICP with Germany’s domestic series.',
+      de: 'Nationaler deutscher Verbraucherpreisindex (VPI, Gesamtindex 61111-0002) direkt aus GENESIS-Online – ergänzt den harmonisierten EU-HVPI um die amtliche deutsche Messreihe.',
+      en: 'National German Consumer Price Index (headline CPI 61111-0002) directly from GENESIS-Online—complementing Eurostat HICP with Germany’s domestic series.',
     },
     whyItMatters: {
       de: 'Aktiviert sich automatisch in der GitHub-Actions-Pipeline, sobald dein kostenloser DESTATIS_API_TOKEN als Repository Secret gesetzt ist.',
@@ -846,20 +883,45 @@ export const NUTS2_MAP_INDICATOR_IDS = [
   'nuts2_unemployment',
 ] as const;
 
+/** Backward-compatible aliases for renamed indicator IDs */
+export const INDICATOR_ALIASES: Readonly<Record<string, string>> = {
+  destatis_cpi_energy: 'destatis_cpi',
+};
+
+export function resolveIndicatorId(id: string): string {
+  return INDICATOR_ALIASES[id] ?? id;
+}
+
 export const INDICATOR_MAP = new Map(INDICATOR_CATALOG.map((i) => [i.id, i]));
 
 export function getIndicator(id: string): IndicatorDefinition | undefined {
-  return INDICATOR_MAP.get(id);
-}
-
-export function getWave1TimeSeriesIndicators(): IndicatorDefinition[] {
-  return INDICATOR_CATALOG.filter((i) => i.wave === 1 && !i.isRegional);
+  return INDICATOR_MAP.get(resolveIndicatorId(id));
 }
 
 export function getAllTimeSeriesIndicators(): IndicatorDefinition[] {
   return INDICATOR_CATALOG.filter((i) => !i.isRegional);
 }
 
-export function getRegionalIndicators(): IndicatorDefinition[] {
-  return INDICATOR_CATALOG.filter((i) => i.isRegional);
+/**
+ * Checks whether an indicator has a populated snapshot (secret-gated indicators are only available
+ * once their snapshot exists in the manifest).
+ */
+export function isIndicatorAvailable(
+  def: IndicatorDefinition,
+  manifest?: { datasets: Record<string, unknown> } | null
+): boolean {
+  if (!def.requiresSecret) return true;
+  return Boolean(manifest?.datasets?.[def.id]);
+}
+
+/**
+ * Returns the canonical workbench tab best suited to display a given indicator.
+ */
+export function resolveTabForIndicator(
+  def: IndicatorDefinition
+): 'compare' | 'map' | 'forecasts' | 'germany' {
+  if (def.isRegional) return 'map';
+  if (def.isForecastCapable) return 'forecasts';
+  if (def.id === 'de_mortgage_10y' || def.id === 'de_bund_10y') return 'germany';
+  return 'compare';
 }

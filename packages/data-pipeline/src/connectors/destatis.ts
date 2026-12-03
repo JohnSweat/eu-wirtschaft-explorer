@@ -1,7 +1,19 @@
-import { IndicatorDatasetSchema, type DataPoint, type IndicatorDataset } from '@eu-wirtschaft/core';
-import { fetchTextWithRetry, parseCsvRows } from '../fetch-utils.js';
+import {
+  IndicatorDatasetSchema,
+  comparePeriods,
+  getIndicator,
+  type DataPoint,
+  type IndicatorDataset,
+} from '@eu-wirtschaft/core';
+import {
+  fetchTextWithRetry,
+  parseCsvRows,
+  parseObsValue,
+  type FetchOptions,
+} from '../fetch-utils.js';
 
-const DESTATIS_BASE = 'https://www-genesis.destatis.de/genesisWS/rest/2020';
+// Official Destatis GENESIS REST API v5.1 endpoint (POST + redirect: 'error', SEC-06 / DATA-08)
+const DESTATIS_BASE = 'https://genesis.destatis.de/genesisWS/rest/2020';
 
 /**
  * Pure parser for Destatis GENESIS-Online Flat-File CSV (`ffcsv`, semicolon-delimited).
@@ -17,9 +29,7 @@ export function parseDestatisCpiFfcsv(csvText: string): DataPoint[] {
     (h) => h === 'time' || (h.includes('zeit') && !h.includes('code'))
   );
   const monthIdx = headers.findIndex(
-    (h) =>
-      h.includes('2_variable_attribute_code') ||
-      h.includes('monat')
+    (h) => h.includes('2_variable_attribute_code') || h.includes('monat')
   );
   const varCodeIdx = headers.findIndex((h) => h === 'value_variable_code');
   const varLabelIdx = headers.findIndex((h) => h === 'value_variable_label');
@@ -32,8 +42,6 @@ export function parseDestatisCpiFfcsv(csvText: string): DataPoint[] {
   for (let r = 1; r < rows.length; r++) {
     const cols = rows[r];
 
-    // If multiple value variables exist in the flat file (index vs YoY % vs MoM %),
-    // strictly pick YoY % change (e.g. PREIS1 / "Veränderung zum Vorjahresmonat").
     if (varCodeIdx >= 0 || varLabelIdx >= 0) {
       const varCode = (varCodeIdx >= 0 ? cols[varCodeIdx] : '').trim().toUpperCase();
       const varLabel = (varLabelIdx >= 0 ? cols[varLabelIdx] : '').trim().toLowerCase();
@@ -48,11 +56,10 @@ export function parseDestatisCpiFfcsv(csvText: string): DataPoint[] {
 
     const year = (cols[yearIdx] ?? '').trim();
     const monthRaw = (cols[monthIdx] ?? '').trim();
-    const valRaw = (cols[valIdx] ?? '').trim().replace(',', '.');
+    const val = parseObsValue(cols[valIdx], undefined, true);
     const monthMatch = /(?:MONAT|M)?(\d{2})$/i.exec(monthRaw);
-    const val = Number(valRaw);
 
-    if (/^\d{4}$/.test(year) && monthMatch && Number.isFinite(val)) {
+    if (/^\d{4}$/.test(year) && monthMatch && val !== null) {
       const mNum = Number(monthMatch[1]);
       if (mNum >= 1 && mNum <= 12) {
         const period = `${year}-${monthMatch[1]}`;
@@ -63,50 +70,60 @@ export function parseDestatisCpiFfcsv(csvText: string): DataPoint[] {
 
   return Array.from(byPeriod.entries())
     .map(([period, value]) => ({ period, value }))
-    .sort((a, b) => a.period.localeCompare(b.period));
+    .sort((a, b) => comparePeriods(a.period, b.period));
 }
 
 /**
- * Wave 2 connector: Destatis GENESIS-Online REST API v5.1 (Table 61111-0002).
- * Automatically activates when `DESTATIS_API_TOKEN` (free 32-char token from genesis.destatis.de)
- * is provided via environment variable or GitHub Actions Repository Secret.
+ * Wave 2 connector: Destatis GENESIS-Online REST API v5.1 (Table 61111-0002, headline German CPI).
+ * Uses POST with form-encoded body and `redirect: 'error'` so credentials never leak over redirects
+ * or query logs (SEC-06 / DATA-08).
  */
 export async function fetchDestatisCpiDetail(
-  token = process.env.DESTATIS_API_TOKEN
+  token = process.env.DESTATIS_API_TOKEN,
+  fetchOptions?: FetchOptions
 ): Promise<IndicatorDataset | null> {
   if (!token || token.trim().length === 0) {
     return null;
   }
 
-  const params = new URLSearchParams({
-    name: '61111-0002',
+  const def = getIndicator('destatis_cpi')!;
+  const body = new URLSearchParams({
+    name: def.datasetCode,
     area: 'all',
     compress: 'false',
     transpose: 'false',
     startyear: '2020',
     format: 'ffcsv',
     language: 'de',
-  });
+  }).toString();
 
-  const url = `${DESTATIS_BASE}/data/tablefile?${params.toString()}`;
+  const url = `${DESTATIS_BASE}/data/tablefile`;
   const csv = await fetchTextWithRetry(url, {
-    headers: {
-      username: token.trim(),
-      password: '',
-    },
+    method: 'POST',
+    body,
+    redirect: 'error',
     timeoutMs: 30_000,
     retries: 1,
+    ...fetchOptions,
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      username: token.trim(),
+      password: '',
+      ...fetchOptions?.headers,
+    },
   });
 
   const points = parseDestatisCpiFfcsv(csv);
-  if (points.length === 0) return null;
+  if (points.length === 0) {
+    throw new Error('Destatis GENESIS returned 0 valid CPI YoY rows (check token or response format)');
+  }
 
   return IndicatorDatasetSchema.parse({
-    indicatorId: 'destatis_cpi_energy',
-    source: 'destatis',
-    datasetCode: '61111-0002',
-    frequency: 'M',
-    unit: 'pct',
+    indicatorId: 'destatis_cpi',
+    source: def.source,
+    datasetCode: def.datasetCode,
+    frequency: def.frequency,
+    unit: def.unit,
     fetchedAt: new Date().toISOString(),
     series: { DE: points },
   });

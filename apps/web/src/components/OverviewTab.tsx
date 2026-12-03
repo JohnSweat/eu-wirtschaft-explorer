@@ -12,24 +12,30 @@ import {
 } from '@eu-wirtschaft/core';
 import { KpiStrip } from './KpiStrip';
 import { MacroChart } from './MacroChart';
+import { DataState } from './DataState';
 
 interface OverviewTabProps {
   datasets: Record<string, IndicatorDataset>;
+  errors: Record<string, string>;
   manifest: DataManifest | null;
   lang: Locale;
   onNavigate: (patch: Partial<WorkbenchState>) => void;
+  onRetry: (id?: string) => void;
 }
 
 export function OverviewTab({
   datasets,
+  errors,
   manifest,
   lang,
   onNavigate,
+  onRetry,
 }: OverviewTabProps) {
   const hicpDef = getIndicator('hicp_inflation')!;
   const ecbDef = getIndicator('ecb_dfr')!;
   const hicpDs = datasets.hicp_inflation;
   const ecbDs = datasets.ecb_dfr;
+  const leadError = errors.hicp_inflation ?? errors.ecb_dfr ?? null;
 
   const sourceStatusMap = new Map(manifest?.sources.map((s) => [s.source, s]) ?? []);
 
@@ -37,7 +43,10 @@ export function OverviewTab({
     <>
       <KpiStrip datasets={datasets} lang={lang} onNavigate={onNavigate} />
 
-      <section className="panel" aria-label={lang === 'de' ? 'Kuratierte Analysen' : 'Curated Stories'}>
+      <section
+        className="panel"
+        aria-label={lang === 'de' ? 'Kuratierte Analysen' : 'Curated Stories'}
+      >
         <div className="panel-header">
           <div className="panel-title-group">
             <h2 className="panel-title">
@@ -60,7 +69,7 @@ export function OverviewTab({
             <span>
               {lang === 'de' ? 'Eigenen Vergleich bauen' : 'Open custom builder'}
             </span>
-            <ArrowUpRight size={13} />
+            <ArrowUpRight size={13} aria-hidden="true" />
           </button>
         </div>
 
@@ -74,7 +83,7 @@ export function OverviewTab({
                 className="story-card"
                 onClick={() => onNavigate(story.targetState)}
               >
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                <div className="story-card-copy">
                   <span className="story-tag">{t(story.tag, lang)}</span>
                   <h3 className="story-title">{t(story.title, lang)}</h3>
                   <p className="story-summary">{t(story.summary, lang)}</p>
@@ -91,38 +100,38 @@ export function OverviewTab({
         </div>
       </section>
 
-      {hicpDs && ecbDs && (
-        <section className="panel">
-          <div className="panel-header">
-            <div className="panel-title-group">
-              <h2 className="panel-title">
-                {lang === 'de'
-                  ? `Leit-Chart: Inflation (AT, DE, ES, ${EURO_AREA_CODE}) vs. EZB-Leitzins seit 2021`
-                  : `Benchmark View: Inflation (AT, DE, ES, ${EURO_AREA_CODE}) vs. ECB Deposit Rate since 2021`}
-              </h2>
-              <span className="panel-subtitle">
-                Eurostat (prc_hicp_minr) + {lang === 'de' ? 'EZB' : 'ECB'} (FM/DFR)
-              </span>
-            </div>
-            <button
-              id="overview-customize-chart-btn"
-              type="button"
-              className="btn btn-xs"
-              onClick={() =>
-                onNavigate({
-                  tab: 'compare',
-                  indicator: 'hicp_inflation',
-                  overlay: 'ecb_dfr',
-                  geo: ['AT', 'DE', 'ES', EURO_AREA_CODE],
-                  from: '2021',
-                })
-              }
-            >
-              <span>{lang === 'de' ? 'Im Baukasten anpassen' : 'Customize in Builder'}</span>
-              <ArrowUpRight size={12} />
-            </button>
+      <section className="panel">
+        <div className="panel-header">
+          <div className="panel-title-group">
+            <h2 className="panel-title">
+              {lang === 'de'
+                ? `Leit-Chart: Inflation (AT, DE, ES, ${EURO_AREA_CODE}) vs. EZB-Leitzins seit 2021`
+                : `Benchmark View: Inflation (AT, DE, ES, ${EURO_AREA_CODE}) vs. ECB Deposit Rate since 2021`}
+            </h2>
+            <span className="panel-subtitle">
+              Eurostat (prc_hicp_minr) + {lang === 'de' ? 'EZB' : 'ECB'} (FM/DFR)
+            </span>
           </div>
-          <div className="panel-body">
+          <button
+            id="overview-customize-chart-btn"
+            type="button"
+            className="btn btn-xs"
+            onClick={() =>
+              onNavigate({
+                tab: 'compare',
+                indicator: 'hicp_inflation',
+                overlay: 'ecb_dfr',
+                geo: ['AT', 'DE', 'ES', EURO_AREA_CODE],
+                from: '2021',
+              })
+            }
+          >
+            <span>{lang === 'de' ? 'Im Baukasten anpassen' : 'Customize in Builder'}</span>
+            <ArrowUpRight size={12} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="panel-body">
+          {hicpDs && ecbDs ? (
             <MacroChart
               indicator={hicpDef}
               dataset={hicpDs}
@@ -133,9 +142,19 @@ export function OverviewTab({
               overlayDataset={ecbDs}
               heightClass="chart-host-compact"
             />
-          </div>
-        </section>
-      )}
+          ) : (
+            <DataState
+              lang={lang}
+              loadingMessage={{
+                de: 'Lade Leit-Chart (Eurostat & EZB)…',
+                en: 'Loading benchmark chart (Eurostat & ECB)…',
+              }}
+              error={leadError}
+              onRetry={() => onRetry()}
+            />
+          )}
+        </div>
+      </section>
 
       <div className="two-col">
         <section className="panel">
@@ -143,8 +162,8 @@ export function OverviewTab({
             <div className="panel-title-group">
               <h2 className="panel-title">
                 {lang === 'de'
-                  ? 'Datenquellen-Matrix (7 offene EU-APIs)'
-                  : 'Data Source Matrix (7 Open EU APIs)'}
+                  ? 'Datenquellen-Matrix (7 offene EU- & OECD-APIs)'
+                  : 'Data Source Matrix (7 Open EU & OECD APIs)'}
               </h2>
               <span className="panel-subtitle">
                 {lang === 'de'
@@ -158,7 +177,6 @@ export function OverviewTab({
               <thead>
                 <tr>
                   <th>{lang === 'de' ? 'Quelle' : 'Source'}</th>
-                  <th>{lang === 'de' ? 'Welle' : 'Wave'}</th>
                   <th>Status</th>
                   <th>{lang === 'de' ? 'Protokoll / Auth' : 'Protocol / Auth'}</th>
                 </tr>
@@ -166,7 +184,7 @@ export function OverviewTab({
               <tbody>
                 {DATA_SOURCES.map((src) => {
                   const st = sourceStatusMap.get(src.id);
-                  const status = st?.status ?? (src.wave === 1 ? 'active' : 'planned');
+                  const status = st?.status ?? 'unknown';
                   return (
                     <tr key={src.id}>
                       <td>
@@ -180,11 +198,15 @@ export function OverviewTab({
                           </strong>
                         </a>
                       </td>
-                      <td className="mono">W{src.wave}</td>
                       <td>
                         {status === 'active' && (
                           <span className="badge badge-active">
                             {lang === 'de' ? 'AKTIV' : 'LIVE'}
+                          </span>
+                        )}
+                        {status === 'stale' && (
+                          <span className="badge badge-amber">
+                            {lang === 'de' ? 'VERALTET' : 'STALE'}
                           </span>
                         )}
                         {status === 'optional_secret' && (
@@ -192,16 +214,16 @@ export function OverviewTab({
                             {lang === 'de' ? 'TOKEN OPT.' : 'OPT. TOKEN'}
                           </span>
                         )}
-                        {status === 'planned' && (
+                        {(status === 'planned' || status === 'unknown') && (
                           <span className="badge badge-muted">
-                            {lang === 'de' ? 'WELLE 2' : 'WAVE 2'}
+                            {lang === 'de' ? 'AUSSTEHEND' : 'PENDING'}
                           </span>
                         )}
                         {status === 'error' && (
                           <span className="badge badge-coral">ERR</span>
                         )}
                       </td>
-                      <td style={{ color: 'var(--text-secondary)', fontSize: '11.5px' }}>
+                      <td className="source-protocol-cell">
                         {src.protocol} · {t(src.auth, lang)}
                       </td>
                     </tr>
@@ -216,7 +238,7 @@ export function OverviewTab({
           <div className="panel-header">
             <div className="panel-title-group">
               <h2 className="panel-title">
-                <Terminal size={13} style={{ verticalAlign: '-2px', marginRight: '6px' }} />
+                <Terminal size={13} className="inline-icon" aria-hidden="true" />
                 {lang === 'de'
                   ? 'KI-Lernspielwiese: Lokaler MCP-Server im Repo'
                   : 'AI Playground: Local MCP Server Included'}
@@ -236,8 +258,8 @@ export function OverviewTab({
               </h3>
               <p className="explainer-text mono" style={{ fontSize: '11.5px' }}>
                 {lang === 'de'
-                  ? 'Tools: list_indicators · query_series (Snapshot + Live inkl. OECD CLI & Warenkorb) · compare_countries · compute_macro_stats · build_workbench_link — Prompts: inflation_rate_check · country_macro_briefing · de_mortgage_vs_ecb · global_leading_indicators'
-                  : 'Tools: list_indicators · query_series (snapshot + live incl. OECD CLI & basket drivers) · compare_countries · compute_macro_stats · build_workbench_link — Prompts: inflation_rate_check · country_macro_briefing · de_mortgage_vs_ecb · global_leading_indicators'}
+                  ? 'Tools: list_indicators · query_series (Snapshot + Live inkl. OECD CLI & 4 HVPI-Hauptgruppen) · compare_countries · compute_macro_stats · build_workbench_link — Prompts: inflation_rate_check · country_macro_briefing · de_mortgage_vs_ecb · global_leading_indicators'
+                  : 'Tools: list_indicators · query_series (snapshot + live incl. OECD CLI & 4 HICP components) · compare_countries · compute_macro_stats · build_workbench_link — Prompts: inflation_rate_check · country_macro_briefing · de_mortgage_vs_ecb · global_leading_indicators'}
               </p>
             </div>
             <pre className="mcp-snippet">
@@ -245,7 +267,7 @@ export function OverviewTab({
   "mcpServers": {
     "eu-wirtschaft-explorer": {
       "command": "node",
-      "args": ["packages/mcp-server/dist/index.js"]
+      "args": ["/ABSOLUTE/PATH/TO/eu-wirtschaft-explorer/packages/mcp-server/dist/index.js"]
     }
   }
 }`}

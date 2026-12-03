@@ -50,21 +50,29 @@ export function formatUnitValue(
 export function formatSignedDelta(
   delta: number,
   unit: 'pct' | 'pct_gdp' | 'eur_hab' | 'usd_per_eur' | 'index',
-  locale: Locale
+  locale: Locale,
+  decimals?: number
 ): string {
-  const sign = delta > 0 ? '+' : '';
+  const effectiveDecimals =
+    decimals ?? (unit === 'eur_hab' ? 0 : unit === 'usd_per_eur' ? 3 : 1);
+  const factor = Math.pow(10, effectiveDecimals);
+  const rounded = Math.round(delta * factor) / factor;
+  // Normalize -0 to +0 and only show sign when rounded value is non-zero
+  const safeVal = Object.is(rounded, -0) || rounded === 0 ? 0 : rounded;
+  const sign = safeVal > 0 ? '+' : '';
+
   if (unit === 'pct' || unit === 'pct_gdp') {
     const suffix = locale === 'de' ? 'Pkt.' : 'pp';
-    return `${sign}${formatNumber(delta, locale, 1)}\u00A0${suffix}`;
+    return `${sign}${formatNumber(safeVal, locale, effectiveDecimals)}\u00A0${suffix}`;
   }
   if (unit === 'eur_hab') {
-    return `${sign}${formatNumber(Math.round(delta), locale, 0)}\u00A0€`;
+    return `${sign}${formatNumber(Math.round(safeVal), locale, 0)}\u00A0€`;
   }
   if (unit === 'usd_per_eur') {
-    return `${sign}${formatNumber(delta, locale, 3)}\u00A0$`;
+    return `${sign}${formatNumber(safeVal, locale, effectiveDecimals)}\u00A0$`;
   }
   const indexSuffix = locale === 'de' ? 'Pkt.' : 'pts';
-  return `${sign}${formatNumber(delta, locale, 1)}\u00A0${indexSuffix}`;
+  return `${sign}${formatNumber(safeVal, locale, effectiveDecimals)}\u00A0${indexSuffix}`;
 }
 
 export function formatPeriodLabel(period: string, locale: Locale): string {
@@ -81,8 +89,21 @@ export function formatPeriodLabel(period: string, locale: Locale): string {
     }).format(date);
   }
   // Quarterly YYYY-Q1
-  if (/^\d{4}-Q[1-4]$/.test(period)) {
-    return period;
+  const qMatch = /^(\d{4})-Q([1-4])$/.exec(period);
+  if (qMatch) {
+    return locale === 'de' ? `Q${qMatch[2]} ${qMatch[1]}` : `${qMatch[1]} Q${qMatch[2]}`;
   }
   return period;
+}
+
+/**
+ * Escapes HTML special characters for safe interpolation into ECharts HTML tooltips.
+ */
+export function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
