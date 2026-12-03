@@ -46,7 +46,7 @@ async function fetchEcbPolicyRate(
   const def = getIndicator(indicatorId)!;
   const flowKey = def.datasetCode;
   const url = `${ECB_BASE}/${flowKey}?startPeriod=2008-01-01&format=csvdata`;
-  const csv = await fetchTextWithRetry(url, fetchOptions);
+  const csv = await fetchTextWithRetry(url, { timeoutMs: 30_000, retries: 4, ...fetchOptions });
   const records = parseSdmxCsv(csv);
 
   const changes: Array<{ date: string; value: number }> = [];
@@ -97,7 +97,7 @@ export async function fetchEcbEurUsd(
   const def = getIndicator('eur_usd')!;
   const safeSince = normalizeToMonthlyPeriod(sinceMonth);
   const url = `${ECB_BASE}/${def.datasetCode}?startPeriod=${encodeURIComponent(safeSince)}&format=csvdata`;
-  const csv = await fetchTextWithRetry(url, fetchOptions);
+  const csv = await fetchTextWithRetry(url, { timeoutMs: 30_000, retries: 4, ...fetchOptions });
   const records = parseSdmxCsv(csv);
   const byPeriod = new Map<string, number>();
 
@@ -146,7 +146,7 @@ export async function fetchEcbSovereignYields10y(
   const safeSince = normalizeToMonthlyPeriod(sinceMonth);
   const ecbGeos = validateAndEncodeGeos(geos, toEcbGeo);
   const url = `${ECB_BASE}/IRS/M.${ecbGeos}.L.L40.CI.0000..N.Z?startPeriod=${encodeURIComponent(safeSince)}&format=csvdata`;
-  const csv = await fetchTextWithRetry(url, fetchOptions);
+  const csv = await fetchTextWithRetry(url, { timeoutMs: 30_000, retries: 4, ...fetchOptions });
   const records = parseSdmxCsv(csv);
 
   // Deduplicate (geo, period) preferring EUR when a country has both EUR and legacy currency (e.g. BG)
