@@ -66,7 +66,7 @@ async function fetchAmecoDirectSeries(params: {
 
   const geoExpr = validateAndEncodeAmecoGeos(geos);
   const url = `${ECB_AMECO_BASE}/A.${geoExpr}.${params.keySuffix}?startPeriod=${startYear}&format=csvdata`;
-  const csv = await fetchTextWithRetry(url, { timeoutMs: 30_000, ...params.fetchOptions });
+  const csv = await fetchTextWithRetry(url, { timeoutMs: 30_000, retries: 4, ...params.fetchOptions });
   const records = parseSdmxCsv(csv);
 
   let maxYear = 0;
@@ -133,7 +133,7 @@ export async function fetchAmecoGdpGrowth(
   const def = getIndicator('ameco_gdp_growth')!;
   const geoExpr = validateAndEncodeAmecoGeos(geos);
   const url = `${ECB_AMECO_BASE}/A.${geoExpr}.1.0.0.0.OVGD?startPeriod=${startYear - 1}&format=csvdata`;
-  const csv = await fetchTextWithRetry(url, { timeoutMs: 30_000, ...fetchOptions });
+  const csv = await fetchTextWithRetry(url, { timeoutMs: 30_000, retries: 4, ...fetchOptions });
   const records = parseSdmxCsv(csv);
 
   let maxYear = 0;
