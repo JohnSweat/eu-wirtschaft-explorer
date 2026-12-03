@@ -1,3 +1,7 @@
 packages:
   - 'packages/*'
   - 'apps/*'
+
+# 3 days (in minutes) — aligned with GitHub Dependabot's 3-day cooldown so transitive
+# lockfile updates never fail with ERR_PNPM_NO_MATURE_MATCHING_VERSION.
+minimumReleaseAge: 4320
