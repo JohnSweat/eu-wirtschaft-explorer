@@ -31,9 +31,13 @@ export function formatUnitValue(
 ): string {
   switch (unit) {
     case 'pct':
-      return `${formatNumber(value, locale, 1)}\u00A0%`;
+      return locale === 'de'
+        ? `${formatNumber(value, locale, 1)}\u00A0%`
+        : `${formatNumber(value, locale, 1)}%`;
     case 'pct_gdp':
-      return `${formatNumber(value, locale, 1)}\u00A0% ${locale === 'de' ? 'BIP' : 'GDP'}`;
+      return locale === 'de'
+        ? `${formatNumber(value, locale, 1)}\u00A0% BIP`
+        : `${formatNumber(value, locale, 1)}% GDP`;
     case 'eur_hab':
       return `${formatNumber(Math.round(value), locale, 0)}\u00A0€`;
     case 'usd_per_eur':
@@ -59,7 +63,8 @@ export function formatSignedDelta(
   if (unit === 'usd_per_eur') {
     return `${sign}${formatNumber(delta, locale, 3)}\u00A0$`;
   }
-  return `${sign}${formatNumber(delta, locale, 1)}`;
+  const indexSuffix = locale === 'de' ? 'Pkt.' : 'pts';
+  return `${sign}${formatNumber(delta, locale, 1)}\u00A0${indexSuffix}`;
 }
 
 export function formatPeriodLabel(period: string, locale: Locale): string {

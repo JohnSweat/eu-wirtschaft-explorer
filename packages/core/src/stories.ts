@@ -147,4 +147,48 @@ export const STORY_PRESETS: readonly StoryPreset[] = [
       mapIndicator: 'nuts2_gdp_per_capita',
     },
   },
+  {
+    id: 'oecd-cli-global',
+    tag: { de: 'Welle 2 · OECD Frühindikatoren', en: 'Wave 2 · OECD Leading Indicators' },
+    title: {
+      de: 'Konjunktur-Frühindikator (OECD CLI): EU vs. USA, UK & Japan',
+      en: 'Economic Leading Indicator (OECD CLI): EU vs. US, UK & Japan',
+    },
+    summary: {
+      de: 'Wo dreht die Konjunktur 6–9 Monate vor dem BIP? Vergleiche Deutschland & Frankreich direkt gegen USA, Großbritannien, Japan und G7.',
+      en: 'Where is the cycle turning 6–9 months ahead of GDP? Compare Germany & France directly against the US, UK, Japan, and G7.',
+    },
+    takeawayHint: {
+      de: 'Live-OECD-SDMX-Daten mit Langfrist-Trendlinie bei 100.',
+      en: 'Live OECD SDMX leading indicators anchored at the 100 long-term trend.',
+    },
+    targetState: {
+      tab: 'compare',
+      indicator: 'oecd_cli',
+      overlay: null,
+      geo: ['DE', 'FR', 'US', 'GB', 'JP', 'G7'],
+      from: '2018',
+    },
+  },
+  {
+    id: 'inflation-drivers-basket',
+    tag: { de: 'Welle 2 · Warenkorb-Treiber', en: 'Wave 2 · Inflation Drivers' },
+    title: {
+      de: 'Was treibt die Inflation? Energie, Lebensmittel, Dienste & Kernrate',
+      en: 'What Drives Inflation? Energy, Food, Services & Core Rate',
+    },
+    summary: {
+      de: 'Zerlege die Gesamtinflation in ihre 4 wichtigsten Alltagskomponenten und sieh sofort, was Preise aktuell treibt oder bremst.',
+      en: 'Decompose headline inflation into its 4 core everyday drivers to see what currently pushes prices up or pulls them down.',
+    },
+    takeawayHint: {
+      de: 'Direkte Warenkorb-Zerlegung (Eurostat ECOICOP v2) + Destatis-Status.',
+      en: 'Live basket breakdown (Eurostat ECOICOP v2) + Destatis GENESIS connector.',
+    },
+    targetState: {
+      tab: 'germany',
+      indicator: 'hicp_core',
+      from: '2021',
+    },
+  },
 ];

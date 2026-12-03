@@ -5,9 +5,9 @@ import {
   formatPeriodLabel,
   formatSignedDelta,
   formatUnitValue,
+  getAllTimeSeriesIndicators,
   getGeoLabel,
   getIndicator,
-  getWave1TimeSeriesIndicators,
   t,
   type DataManifest,
   type IndicatorDataset,
@@ -36,16 +36,28 @@ export function CompareTab({
   onChange,
   onOpenGlossaryTerm,
 }: CompareTabProps) {
-  const validCompareIds = new Set(
-    getWave1TimeSeriesIndicators()
-      .filter((i) => !i.isForecastCapable)
-      .map((i) => i.id)
-  );
+  const availableIndicators = getAllTimeSeriesIndicators().filter((i) => {
+    if (i.isForecastCapable) return false;
+    if (i.requiresSecret && !manifest?.datasets[i.id]) return false;
+    if (manifest && !manifest.datasets[i.id]) return false;
+    return true;
+  });
+  const validCompareIds = new Set(availableIndicators.map((i) => i.id));
 
-  // Coerce forecast/regional/unknown indicators cleanly so select, chart & table stay 100% in sync (W1-H6)
+  // Coerce forecast/regional/secret-missing/unknown indicators cleanly so select, chart & table stay 100% in sync
   const requestedDef = getIndicator(state.indicator);
-  const isWave2Unavailable =
-    Boolean(requestedDef && requestedDef.wave === 2 && manifest && !manifest.datasets[requestedDef.id]);
+  const isSecretDatasetUnavailable = Boolean(
+    requestedDef &&
+      requestedDef.requiresSecret &&
+      (!manifest || !manifest.datasets[requestedDef.id])
+  );
+  const isUnavailableSnapshot = Boolean(
+    requestedDef &&
+      !requestedDef.isForecastCapable &&
+      !requestedDef.isRegional &&
+      !validCompareIds.has(requestedDef.id) &&
+      (isSecretDatasetUnavailable || Boolean(manifest && !manifest.datasets[requestedDef.id]))
+  );
 
   const effectiveIndicatorId = validCompareIds.has(state.indicator)
     ? state.indicator
@@ -74,7 +86,7 @@ export function CompareTab({
     (overlayDataset ? Object.values(overlayDataset.series)[0] : undefined);
 
   const showRealRateCol =
-    indicator.id === 'hicp_inflation' &&
+    (indicator.id === 'hicp_inflation' || indicator.id === 'hicp_core') &&
     overlayIndicator &&
     (overlayIndicator.id === 'ecb_dfr' || overlayIndicator.id === 'ecb_mrr') &&
     Boolean(rateSeries);
@@ -89,12 +101,16 @@ export function CompareTab({
 
   return (
     <>
-      {isWave2Unavailable && requestedDef && (
+      {isUnavailableSnapshot && requestedDef && (
         <div className="panel">
           <div className="panel-body" style={{ color: 'var(--accent-amber)', fontSize: '13px' }}>
-            {lang === 'de'
-              ? `Hinweis: „${requestedDef.title.de}“ gehört zu Welle 2 und ist im aktuellen Snapshot noch nicht aktiviert – es wird stattdessen „${indicator.title.de}“ angezeigt.`
-              : `Note: “${requestedDef.title.en}” is a Wave 2 indicator not yet active in the current snapshot — showing “${indicator.title.en}” instead.`}
+            {requestedDef.requiresSecret
+              ? lang === 'de'
+                ? `Hinweis: „${requestedDef.title.de}“ benötigt das optionale kostenlose GitHub Secret ${requestedDef.requiresSecret} und ist im aktuellen Snapshot nicht aktiviert – es wird stattdessen „${indicator.title.de}“ angezeigt.`
+                : `Note: “${requestedDef.title.en}” requires the optional free GitHub Secret ${requestedDef.requiresSecret} and is not active in this snapshot — showing “${indicator.title.en}” instead.`
+              : lang === 'de'
+                ? `Hinweis: „${requestedDef.title.de}“ ist im aktuellen Snapshot nicht enthalten – es wird stattdessen „${indicator.title.de}“ angezeigt.`
+                : `Note: “${requestedDef.title.en}” is not present in this snapshot — showing “${indicator.title.en}” instead.`}
           </div>
         </div>
       )}
@@ -105,6 +121,7 @@ export function CompareTab({
           indicator: indicator.id,
           overlay: overlayIndicator?.id ?? null,
         }}
+        indicators={availableIndicators}
         activeGeos={activeGeos}
         availableGeos={availableGeos}
         onChange={onChange}

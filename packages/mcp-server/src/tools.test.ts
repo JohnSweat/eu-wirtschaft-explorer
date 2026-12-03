@@ -56,6 +56,7 @@ describe('@eu-wirtschaft/mcp-server', () => {
       expect(prompts.prompts.map((p) => p.name).sort()).toEqual([
         'country_macro_briefing',
         'de_mortgage_vs_ecb',
+        'global_leading_indicators',
         'inflation_rate_check',
       ]);
 
@@ -176,6 +177,106 @@ describe('@eu-wirtschaft/mcp-server', () => {
       expect(mJson.latestActualDebt?.period).toBe('2025');
       expect(mJson.projectedDebt?.period).toBe('2028');
       expect(mJson.workbenchUrl).not.toContain('DE%2CDE');
+    } finally {
+      await close();
+    }
+  });
+
+  it('serves Wave 2 OECD CLI (international benchmarks) and Eurostat ECOICOP v2 inflation drivers', async () => {
+    const { client, close } = await createConnectedClient();
+    try {
+      const oecdRes = await client.callTool({
+        name: 'compare_countries',
+        arguments: {
+          indicatorId: 'oecd_cli',
+          geos: ['DE', 'US', 'GB', 'JP', 'G7'],
+          fromPeriod: '2022',
+          lang: 'de',
+        },
+      });
+      expect(oecdRes.isError).not.toBe(true);
+      const oecdJson = JSON.parse(
+        (oecdRes.content as Array<{ text: string }>)[0].text
+      ) as {
+        ranking: Array<{ geo: string; latestValue: number }>;
+        workbenchUrl: string;
+      };
+      expect(oecdJson.ranking.map((r) => r.geo).sort()).toEqual(['DE', 'G7', 'GB', 'JP', 'US']);
+      expect(oecdJson.workbenchUrl).toContain('indicator=oecd_cli');
+
+      const coreRes = await client.callTool({
+        name: 'query_series',
+        arguments: {
+          indicatorId: 'hicp_core',
+          geos: ['DE', 'EA21'],
+          fromPeriod: '2024',
+        },
+      });
+      expect(coreRes.isError).not.toBe(true);
+      const coreJson = JSON.parse(
+        (coreRes.content as Array<{ text: string }>)[0].text
+      ) as {
+        series: Record<string, { label: string; points: Array<{ period: string; value: number }> }>;
+      };
+      expect(coreJson.series.DE.points.length).toBeGreaterThan(10);
+      expect(coreJson.series.EA21.points.length).toBeGreaterThan(10);
+
+      const promptRes = await client.getPrompt({
+        name: 'global_leading_indicators',
+        arguments: { fromYear: '2020' },
+      });
+      expect(promptRes.messages.length).toBeGreaterThan(0);
+      const promptText = JSON.stringify(promptRes.messages);
+      expect(promptText).toContain('oecd_cli');
+      expect(promptText).toContain('2020');
+      expect(promptText).toContain('CN');
+
+      // Default geos for oecd_cli should use OECD international defaults (no AT/EA21)
+      const oecdDefaultLink = await client.callTool({
+        name: 'build_workbench_link',
+        arguments: { indicator: 'oecd_cli', fromYear: '2020' },
+      });
+      expect(oecdDefaultLink.isError).not.toBe(true);
+      const oecdLinkJson = JSON.parse(
+        (oecdDefaultLink.content as Array<{ text: string }>)[0].text
+      ) as { url: string };
+      expect(oecdLinkJson.url).toContain('overlay=none');
+      expect(oecdLinkJson.url).toContain('US');
+      expect(oecdLinkJson.url).not.toContain('AT');
+
+      // Invalid build_workbench_link inputs should be rejected cleanly
+      const badLink = await client.callTool({
+        name: 'build_workbench_link',
+        arguments: { indicator: 'does_not_exist' },
+      });
+      expect(badLink.isError).toBe(true);
+
+      // Destatis missing secret should surface DESTATIS_API_TOKEN clearly & list_indicators exposes requiresSecret
+      const destatisRes = await client.callTool({
+        name: 'query_series',
+        arguments: { indicatorId: 'destatis_cpi_energy' },
+      });
+      expect(destatisRes.isError).toBe(true);
+      expect((destatisRes.content as Array<{ text: string }>)[0].text).toContain(
+        'DESTATIS_API_TOKEN'
+      );
+
+      const listRes = await client.callTool({
+        name: 'list_indicators',
+        arguments: { source: 'destatis' },
+      });
+      const listJson = JSON.parse((listRes.content as Array<{ text: string }>)[0].text) as {
+        indicators: Array<{ id: string; requiresSecret: string | null }>;
+      };
+      expect(listJson.indicators[0].requiresSecret).toBe('DESTATIS_API_TOKEN');
+
+      // eu://sources merges live manifest status
+      const sourcesRes = await client.readResource({ uri: 'eu://sources' });
+      const sourcesJson = JSON.parse(
+        (sourcesRes.contents[0] as { text: string }).text
+      ) as Array<{ id: string; status: string }>;
+      expect(sourcesJson.find((s) => s.id === 'oecd')?.status).toBe('active');
+      expect(sourcesJson.find((s) => s.id === 'destatis')?.status).toBe('optional_secret');
     } finally {
       await close();
     }

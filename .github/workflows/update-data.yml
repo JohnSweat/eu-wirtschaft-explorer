@@ -5,11 +5,6 @@ on:
     # Weekly every Monday at 06:15 UTC
     - cron: '15 6 * * 1'
   workflow_dispatch:
-    inputs:
-      include_wave2:
-        description: 'Also attempt Wave 2 OECD CLI fetch'
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -25,16 +20,12 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Run EU Open Data Pipeline
+      - name: Run EU Open Data Pipeline (Wave 1 + Wave 2)
         env:
           DESTATIS_API_TOKEN: ${{ secrets.DESTATIS_API_TOKEN }}
         run: |
           pnpm --filter @eu-wirtschaft/core build
-          if [ "${{ inputs.include_wave2 }}" = "true" ]; then
-            pnpm --filter @eu-wirtschaft/data-pipeline run sync -- --include-wave2
-          else
-            pnpm --filter @eu-wirtschaft/data-pipeline run sync
-          fi
+          pnpm --filter @eu-wirtschaft/data-pipeline run sync
       - name: Commit refreshed snapshots if changed
         run: |
           git config user.name "github-actions[bot]"

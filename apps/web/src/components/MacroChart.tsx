@@ -328,9 +328,13 @@ export function MacroChart({
       }
     }
 
+    const primaryScale =
+      indicator.unit === 'index' || indicator.unit === 'usd_per_eur';
+
     const yAxes: echarts.YAXisComponentOption[] = [
       {
         type: 'value',
+        scale: primaryScale,
         name: t(indicator.unitLabel, lang),
         nameLocation: 'end',
         nameGap: 14,
@@ -353,8 +357,11 @@ export function MacroChart({
     ];
 
     if (useSecondaryAxis && overlayIndicator) {
+      const secondaryScale =
+        overlayIndicator.unit === 'index' || overlayIndicator.unit === 'usd_per_eur';
       yAxes.push({
         type: 'value',
+        scale: secondaryScale,
         name: t(overlayIndicator.unitLabel, lang),
         nameGap: 14,
         nameTextStyle: {

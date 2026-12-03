@@ -1,11 +1,16 @@
+import { ArrowUpRight } from 'lucide-react';
 import {
   EURO_AREA_CODE,
   GEO_ENTITIES,
   GEO_PRESETS,
+  computeSeriesStats,
+  formatPeriodLabel,
   formatUnitValue,
+  getGeoEntity,
   getGeoLabel,
   getIndicator,
   t,
+  type DataManifest,
   type IndicatorDataset,
   type Locale,
   type WorkbenchState,
@@ -17,6 +22,7 @@ import { SERIES_COLORS } from '../constants/colors';
 interface ForecastsTabProps {
   state: WorkbenchState;
   datasets: Record<string, IndicatorDataset>;
+  manifest: DataManifest | null;
   lang: Locale;
   onChange: (patch: Partial<WorkbenchState>) => void;
   onOpenGlossaryTerm: (termId: string) => void;
@@ -30,10 +36,12 @@ const FORECAST_IDS = [
 ] as const;
 
 const FORECAST_START_YEARS = ['2015', '2018', '2020', '2021', '2022', '2023'];
+const OECD_PREVIEW_GEOS = ['DE', 'FR', 'US', 'GB', 'JP', 'G7'] as const;
 
 export function ForecastsTab({
   state,
   datasets,
+  manifest,
   lang,
   onChange,
   onOpenGlossaryTerm,
@@ -43,6 +51,13 @@ export function ForecastsTab({
     : 'ameco_gdp_growth';
   const indicator = getIndicator(activeId)!;
   const dataset = datasets[activeId] ?? null;
+
+  const oecdIndicator = getIndicator('oecd_cli')!;
+  const oecdDataset = datasets.oecd_cli ?? null;
+  const oecdActiveGeos = oecdDataset
+    ? OECD_PREVIEW_GEOS.filter((g) => (oecdDataset.series[g]?.length ?? 0) > 0)
+    : [];
+  const oecdAvailableInManifest = !manifest || Boolean(manifest.datasets.oecd_cli);
 
   const fromYear = /^\d{4}$/.test(state.from.slice(0, 4))
     ? Number(state.from.slice(0, 4)) > 2024
@@ -64,6 +79,10 @@ export function ForecastsTab({
 
   const addableGeos = GEO_ENTITIES.filter(
     (g) => availableGeos.includes(g.code) && !activeGeos.includes(g.code)
+  );
+
+  const euForecastPresets = GEO_PRESETS.filter(
+    (p) => !p.geos.some((g) => getGeoEntity(g)?.isInternationalBenchmark)
   );
 
   const yearsToDisplay = (() => {
@@ -166,10 +185,11 @@ export function ForecastsTab({
 
         <div className="presets-bar">
           <div className="preset-group">
-            <span className="preset-label">{lang === 'de' ? 'Presets:' : 'Presets:'}</span>
-            {GEO_PRESETS.map((p) => (
+            <span className="preset-label">{lang === 'de' ? 'Länder-Sets:' : 'Presets:'}</span>
+            {euForecastPresets.map((p) => (
               <button
                 key={p.id}
+                id={`forecast-preset-${p.id}`}
                 type="button"
                 className="preset-btn"
                 onClick={() => onChange({ geo: p.geos })}
@@ -322,6 +342,111 @@ export function ForecastsTab({
                     })}
                   </tbody>
                 </table>
+              </div>
+            </section>
+          )}
+
+          {oecdAvailableInManifest && (
+            <section className="panel" aria-label="OECD Composite Leading Indicator">
+              <div className="panel-header">
+                <div className="panel-title-group">
+                  <h3 className="panel-title">
+                    {lang === 'de'
+                      ? 'OECD-Konjunkturfrühindikator (CLI): EU vs. USA, UK, Japan & G7'
+                      : 'OECD Composite Leading Indicator (CLI): EU vs. US, UK, Japan & G7'}
+                  </h3>
+                  <span className="panel-subtitle mono">
+                    OECD SDMX · {oecdIndicator.datasetCode}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <button
+                    id="forecasts-oecd-glossary-btn"
+                    type="button"
+                    className="btn btn-ghost btn-xs"
+                    onClick={() => onOpenGlossaryTerm('oecd_cli')}
+                  >
+                    {lang === 'de' ? 'Was ist CLI?' : 'What is CLI?'}
+                  </button>
+                  <button
+                    id="forecasts-open-oecd-builder-btn"
+                    type="button"
+                    className="btn btn-xs"
+                    onClick={() =>
+                      onChange({
+                        tab: 'compare',
+                        indicator: 'oecd_cli',
+                        overlay: null,
+                        geo: [...OECD_PREVIEW_GEOS],
+                        from: fromYear,
+                      })
+                    }
+                  >
+                    <span>
+                      {lang === 'de' ? 'Im Baukasten vergleichen' : 'Compare in Builder'}
+                    </span>
+                    <ArrowUpRight size={12} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="panel-body">
+                {oecdDataset && oecdActiveGeos.length > 0 ? (
+                  <>
+                    <MacroChart
+                      indicator={oecdIndicator}
+                      dataset={oecdDataset}
+                      geos={[...oecdActiveGeos]}
+                      fromPeriod={fromYear}
+                      lang={lang}
+                      heightClass="chart-host-compact"
+                    />
+                    <div className="metric-strip">
+                      {oecdActiveGeos.map((geo) => {
+                        const stats = computeSeriesStats(oecdDataset.series[geo] ?? [], fromYear);
+                        if (!stats) return null;
+                        const aboveTrend = stats.latest.value >= 100;
+                        return (
+                          <div key={geo} className="metric-cell">
+                            <div className="metric-cell-top">
+                              <span className="mono" style={{ fontWeight: 600 }}>
+                                {geo}
+                              </span>
+                              <span className="mono" style={{ color: 'var(--text-muted)', fontSize: '10.5px' }}>
+                                {formatPeriodLabel(stats.latest.period, lang)}
+                              </span>
+                            </div>
+                            <div
+                              className="mono"
+                              style={{
+                                fontSize: '16px',
+                                fontWeight: 600,
+                                color: aboveTrend ? 'var(--accent-emerald)' : 'var(--accent-amber)',
+                              }}
+                            >
+                              {formatUnitValue(stats.latest.value, 'index', lang)}
+                            </div>
+                            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                              {aboveTrend
+                                ? lang === 'de'
+                                  ? 'Über Trend (100)'
+                                  : 'Above trend (100)'
+                                : lang === 'de'
+                                  ? 'Unter Trend (100)'
+                                  : 'Below trend (100)'}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                ) : (
+                  <div className="loading-bar">
+                    {lang === 'de'
+                      ? 'Lade OECD-Frühindikatoren (CLI)…'
+                      : 'Loading OECD Leading Indicators (CLI)…'}
+                  </div>
+                )}
               </div>
             </section>
           )}

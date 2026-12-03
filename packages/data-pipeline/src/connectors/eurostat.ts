@@ -37,13 +37,22 @@ export async function fetchEurostatHicp(
   geos: readonly string[] = ALL_TARGET_GEOS,
   since = '2015-01'
 ): Promise<IndicatorDataset> {
-  const url = `${EUROSTAT_BASE}/prc_hicp_minr?format=JSON&lang=EN&unit=RCH_A&coicop18=TOTAL&sinceTimePeriod=${since}&${buildGeoQuery(geos)}`;
+  return fetchEurostatHicpComponent('hicp_inflation', 'TOTAL', geos, since);
+}
+
+export async function fetchEurostatHicpComponent(
+  indicatorId: 'hicp_inflation' | 'hicp_core' | 'hicp_energy' | 'hicp_food' | 'hicp_services',
+  coicop18: 'TOTAL' | 'TOT_X_NRG_FOOD' | 'NRG' | 'FOOD' | 'SERV',
+  geos: readonly string[] = ALL_TARGET_GEOS,
+  since = '2015-01'
+): Promise<IndicatorDataset> {
+  const url = `${EUROSTAT_BASE}/prc_hicp_minr?format=JSON&lang=EN&unit=RCH_A&coicop18=${encodeURIComponent(coicop18)}&sinceTimePeriod=${since}&${buildGeoQuery(geos)}`;
   const json = await fetchJsonWithRetry<JsonStatDataset>(url);
   const parsed = parseEurostatJsonStat(json);
   return IndicatorDatasetSchema.parse({
-    indicatorId: 'hicp_inflation',
+    indicatorId,
     source: 'eurostat',
-    datasetCode: 'prc_hicp_minr',
+    datasetCode: coicop18 === 'TOTAL' ? 'prc_hicp_minr' : `prc_hicp_minr (${coicop18})`,
     frequency: 'M',
     unit: 'pct',
     fetchedAt: new Date().toISOString(),
@@ -51,6 +60,18 @@ export async function fetchEurostatHicp(
     series: remapSeriesKeys(parsed.seriesByGeo),
   });
 }
+
+export const fetchEurostatHicpCore = (geos: readonly string[] = ALL_TARGET_GEOS, since = '2015-01') =>
+  fetchEurostatHicpComponent('hicp_core', 'TOT_X_NRG_FOOD', geos, since);
+
+export const fetchEurostatHicpEnergy = (geos: readonly string[] = ALL_TARGET_GEOS, since = '2015-01') =>
+  fetchEurostatHicpComponent('hicp_energy', 'NRG', geos, since);
+
+export const fetchEurostatHicpFood = (geos: readonly string[] = ALL_TARGET_GEOS, since = '2015-01') =>
+  fetchEurostatHicpComponent('hicp_food', 'FOOD', geos, since);
+
+export const fetchEurostatHicpServices = (geos: readonly string[] = ALL_TARGET_GEOS, since = '2015-01') =>
+  fetchEurostatHicpComponent('hicp_services', 'SERV', geos, since);
 
 export async function fetchEurostatGdpQuarterly(
   geos: readonly string[] = ALL_TARGET_GEOS,

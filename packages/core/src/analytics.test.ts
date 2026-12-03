@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  EU27_COUNTRY_CODES,
   buildWorkbenchUrl,
   computePearsonCorrelation,
   computeRealInterestRateSeries,
   computeSeriesStats,
   filterPointsFrom,
   generatePlainLanguageInsights,
+  getAllTimeSeriesIndicators,
   getIndicator,
   normalizeGeoCode,
   parseWorkbenchSearch,
@@ -14,7 +16,7 @@ import {
 } from './index.js';
 
 describe('@eu-wirtschaft/core vocabulary & cross-walk', () => {
-  it('normalizes Eurostat, ECB, AMECO, and legacy EA20/U2 codes consistently', () => {
+  it('normalizes Eurostat, ECB, AMECO, OECD international, and legacy EA20/U2 codes consistently', () => {
     expect(normalizeGeoCode('EL')).toBe('GR');
     expect(normalizeGeoCode('GRC')).toBe('GR');
     expect(normalizeGeoCode('ROM')).toBe('RO');
@@ -22,10 +24,23 @@ describe('@eu-wirtschaft/core vocabulary & cross-walk', () => {
     expect(normalizeGeoCode('U2')).toBe('EA21');
     expect(normalizeGeoCode('EA20')).toBe('EA21');
     expect(normalizeGeoCode('EA')).toBe('EA21');
+    expect(normalizeGeoCode('USA')).toBe('US');
+    expect(normalizeGeoCode('GBR')).toBe('GB');
+    expect(normalizeGeoCode('UK')).toBe('GB');
+    expect(normalizeGeoCode('JPN')).toBe('JP');
+    expect(normalizeGeoCode('CHN')).toBe('CN');
+    expect(normalizeGeoCode('G7')).toBe('G7');
+    expect(normalizeGeoCode('G4E')).toBe('G4E');
     expect(toEurostatGeo('GR')).toBe('EL');
     expect(toEurostatGeo('EA21')).toBe('EA21');
     expect(toAmecoGeo('RO')).toBe('ROM');
     expect(toAmecoGeo('DE')).toBe('DEU');
+    expect(EU27_COUNTRY_CODES).toHaveLength(27);
+    expect(EU27_COUNTRY_CODES).not.toContain('US');
+    expect(EU27_COUNTRY_CODES).not.toContain('GB');
+    expect(getAllTimeSeriesIndicators().map((i) => i.id)).toEqual(
+      expect.arrayContaining(['oecd_cli', 'hicp_core', 'hicp_energy', 'hicp_food', 'hicp_services'])
+    );
   });
 });
 
@@ -177,7 +192,7 @@ describe('@eu-wirtschaft/core deep links', () => {
     expect(parsed.lang).toBe('en');
   });
 
-  it('preserves valid query params when one param is malformed and rejects regional compare indicators', () => {
+  it('preserves valid query params when one param is malformed, enforces mapIndicator allowlist, and clears default overlay on non-headline deep links', () => {
     const parsed = parseWorkbenchSearch(
       '?tab=bogus&lang=en&indicator=nuts2_gdp_per_capita&geo=DE,DE,EA20&from=2023-Q1'
     );
@@ -186,5 +201,82 @@ describe('@eu-wirtschaft/core deep links', () => {
     expect(parsed.indicator).toBe('hicp_inflation'); // regional rejected!
     expect(parsed.geo).toEqual(['DE', 'EA21']); // deduped + EA20 normalized!
     expect(parsed.from).toBe('2023-Q1');
+
+    const oecdDeepLink = parseWorkbenchSearch('?tab=compare&indicator=oecd_cli&geo=DE,US,G7');
+    expect(oecdDeepLink.indicator).toBe('oecd_cli');
+    expect(oecdDeepLink.overlay).toBeNull();
+    expect(oecdDeepLink.geo).toEqual(['DE', 'US', 'G7']);
+
+    const badMapLink = parseWorkbenchSearch('?tab=map&mapMode=eu27&mapIndicator=oecd_cli');
+    expect(badMapLink.mapIndicator).toBe('hicp_inflation'); // non-EU27-map indicator rejected
+  });
+
+  it('computes real-rate insight on hicp_core + ecb_dfr and appends unit suffix for index deltas', () => {
+    const coreDef = getIndicator('hicp_core')!;
+    const ecbDef = getIndicator('ecb_dfr')!;
+    const oecdDef = getIndicator('oecd_cli')!;
+
+    const coreInsights = generatePlainLanguageInsights({
+      indicator: coreDef,
+      dataset: {
+        indicatorId: 'hicp_core',
+        source: 'eurostat',
+        datasetCode: 'prc_hicp_minr (TOT_X_NRG_FOOD)',
+        frequency: 'M',
+        unit: 'pct',
+        fetchedAt: '2026-12-02T00:00:00Z',
+        series: {
+          EA21: [
+            { period: '2026-10', value: 2.0 },
+            { period: '2026-11', value: 1.9 },
+          ],
+        },
+      },
+      geos: ['EA21'],
+      fromPeriod: '2026',
+      locale: 'de',
+      overlayIndicator: ecbDef,
+      overlayDataset: {
+        indicatorId: 'ecb_dfr',
+        source: 'ecb',
+        datasetCode: 'FM/B.U2.EUR.4F.KR.DFR.LEV',
+        frequency: 'M',
+        unit: 'pct',
+        fetchedAt: '2026-12-02T00:00:00Z',
+        series: {
+          EA21: [
+            { period: '2026-10', value: 2.0 },
+            { period: '2026-11', value: 2.0 },
+            { period: '2026-12', value: 2.0 },
+          ],
+        },
+      },
+    });
+    const realRateInsight = coreInsights.find((i) => i.kind === 'real_rate');
+    expect(realRateInsight?.text).toContain('Realzins-Check');
+    expect(realRateInsight?.text).toContain('+0,1\u00A0Pkt.');
+
+    const oecdInsightsEn = generatePlainLanguageInsights({
+      indicator: oecdDef,
+      dataset: {
+        indicatorId: 'oecd_cli',
+        source: 'oecd',
+        datasetCode: 'OECD.SDD.STES,DSD_STES@DF_CLI',
+        frequency: 'M',
+        unit: 'index',
+        fetchedAt: '2026-12-02T00:00:00Z',
+        series: {
+          DE: [
+            { period: '2021-06', value: 102.0 },
+            { period: '2026-10', value: 100.3 },
+          ],
+        },
+      },
+      geos: ['DE'],
+      fromPeriod: '2021',
+      locale: 'en',
+    });
+    const oecdTrend = oecdInsightsEn.find((i) => i.kind === 'trend');
+    expect(oecdTrend?.text).toContain('1.7\u00A0pts');
   });
 });

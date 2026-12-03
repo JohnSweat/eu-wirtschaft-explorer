@@ -2,6 +2,10 @@ import type { IndicatorDataset, RegionalDataset } from '@eu-wirtschaft/core';
 import {
   fetchEurostatGdpQuarterly,
   fetchEurostatHicp,
+  fetchEurostatHicpCore,
+  fetchEurostatHicpEnergy,
+  fetchEurostatHicpFood,
+  fetchEurostatHicpServices,
   fetchEurostatNuts2GdpPerCapita,
   fetchEurostatNuts2Unemployment,
   fetchEurostatUnemployment,
@@ -22,6 +26,8 @@ import {
   fetchBundesbankBund10y,
   fetchBundesbankMortgage10y,
 } from './connectors/bundesbank.js';
+import { fetchOecdCli } from './connectors/oecd.js';
+import { fetchDestatisCpiDetail } from './connectors/destatis.js';
 import { normalizeToMonthlyPeriod } from './fetch-utils.js';
 
 function normalizeToQuarterlyPeriod(raw?: string): string {
@@ -59,6 +65,14 @@ export async function fetchIndicatorLive(
   switch (indicatorId) {
     case 'hicp_inflation':
       return fetchEurostatHicp(geos, fromMonth);
+    case 'hicp_core':
+      return fetchEurostatHicpCore(geos, fromMonth);
+    case 'hicp_energy':
+      return fetchEurostatHicpEnergy(geos, fromMonth);
+    case 'hicp_food':
+      return fetchEurostatHicpFood(geos, fromMonth);
+    case 'hicp_services':
+      return fetchEurostatHicpServices(geos, fromMonth);
     case 'gdp_growth_q':
       return fetchEurostatGdpQuarterly(geos, fromQuarter);
     case 'unemployment_m':
@@ -83,6 +97,10 @@ export async function fetchIndicatorLive(
       return fetchAmecoDebtGdp(geos, fromYear);
     case 'ameco_fiscal_balance':
       return fetchAmecoFiscalBalance(geos, fromYear);
+    case 'oecd_cli':
+      return fetchOecdCli(geos, fromMonth);
+    case 'destatis_cpi_energy':
+      return fetchDestatisCpiDetail();
     default:
       return null;
   }

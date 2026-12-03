@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -44,6 +44,14 @@ export function TerminalHeader({
   onCopyLink,
 }: TerminalHeaderProps) {
   const [copied, setCopied] = useState(false);
+  const navInnerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const activeBtn = navInnerRef.current?.querySelector<HTMLButtonElement>('.nav-tab.active');
+    if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+      activeBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    }
+  }, [activeTab]);
 
   const handleCopy = async () => {
     const ok = await onCopyLink();
@@ -74,11 +82,13 @@ export function TerminalHeader({
             <Compass size={17} strokeWidth={2.2} />
           </div>
           <div className="brand-titles">
-            <h1 className="brand-name">EU Wirtschaft Explorer</h1>
+            <h1 className="brand-name">
+              {lang === 'de' ? 'EU Wirtschaft Explorer' : 'EU Economy Explorer'}
+            </h1>
             <span className="brand-sub">
               {lang === 'de'
-                ? 'OFFENE EU-MAKRO-WORKBENCH · EUROSTAT · EZB · AMECO · BUNDESBANK'
-                : 'OPEN EU MACRO WORKBENCH · EUROSTAT · ECB · AMECO · BUNDESBANK'}
+                ? 'OFFENE EU-MAKRO-WORKBENCH · EUROSTAT · EZB · AMECO · BUNDESBANK · OECD'
+                : 'OPEN EU MACRO WORKBENCH · EUROSTAT · ECB · AMECO · BUNDESBANK · OECD'}
             </span>
           </div>
         </button>
@@ -148,7 +158,7 @@ export function TerminalHeader({
       </div>
 
       <nav className="nav-strip" aria-label="Workbench Views">
-        <div className="nav-inner">
+        <div ref={navInnerRef} className="nav-inner">
           {TABS.map((tab) => {
             const Icon = tab.icon;
             return (

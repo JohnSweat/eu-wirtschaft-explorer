@@ -1,13 +1,14 @@
 import type { BilingualText, Locale } from './i18n.js';
 
 export interface GeoEntity {
-  code: string; // Canonical ISO-2 or aggregate ('DE', 'GR', 'RO', 'EA20', 'EU27')
-  eurostatCode: string; // e.g. 'EL', 'EU27_2020', 'EA20'
+  code: string; // Canonical ISO-2 or aggregate ('DE', 'GR', 'RO', 'EA21', 'EU27', 'US', 'G7')
+  eurostatCode: string; // e.g. 'EL', 'EU27_2020', 'EA21'
   ecbCode: string; // e.g. 'GR', 'U2'
-  amecoCode: string; // e.g. 'DEU', 'GRC', 'ROM', 'EA20', 'EU27'
+  amecoCode: string; // e.g. 'DEU', 'GRC', 'ROM', 'EA21', 'EU27', 'USA'
   giscoCode?: string; // GISCO NUTS-0 CNTR_CODE ('EL' for Greece)
   isAggregate: boolean;
   inEurozone: boolean;
+  isInternationalBenchmark?: boolean;
   name: BilingualText;
 }
 
@@ -43,9 +44,18 @@ export const GEO_ENTITIES: readonly GeoEntity[] = [
   { code: 'SK', eurostatCode: 'SK', ecbCode: 'SK', amecoCode: 'SVK', giscoCode: 'SK', isAggregate: false, inEurozone: true, name: { de: 'Slowakei', en: 'Slovakia' } },
   { code: 'SI', eurostatCode: 'SI', ecbCode: 'SI', amecoCode: 'SVN', giscoCode: 'SI', isAggregate: false, inEurozone: true, name: { de: 'Slowenien', en: 'Slovenia' } },
   { code: 'SE', eurostatCode: 'SE', ecbCode: 'SE', amecoCode: 'SWE', giscoCode: 'SE', isAggregate: false, inEurozone: false, name: { de: 'Schweden', en: 'Sweden' } },
+  // Wave 2 — International OECD Benchmarks
+  { code: 'US', eurostatCode: 'US', ecbCode: 'US', amecoCode: 'USA', isAggregate: false, inEurozone: false, isInternationalBenchmark: true, name: { de: 'USA', en: 'United States' } },
+  { code: 'GB', eurostatCode: 'UK', ecbCode: 'GB', amecoCode: 'GBR', isAggregate: false, inEurozone: false, isInternationalBenchmark: true, name: { de: 'Großbritannien', en: 'United Kingdom' } },
+  { code: 'JP', eurostatCode: 'JP', ecbCode: 'JP', amecoCode: 'JPN', isAggregate: false, inEurozone: false, isInternationalBenchmark: true, name: { de: 'Japan', en: 'Japan' } },
+  { code: 'CN', eurostatCode: 'CN', ecbCode: 'CN', amecoCode: 'CHN', isAggregate: false, inEurozone: false, isInternationalBenchmark: true, name: { de: 'China', en: 'China' } },
+  { code: 'G4E', eurostatCode: 'G4E', ecbCode: 'G4E', amecoCode: 'G4E', isAggregate: true, inEurozone: false, isInternationalBenchmark: true, name: { de: 'Europa Große 4 (DE/FR/IT/ES)', en: 'Major 4 Europe (DE/FR/IT/ES)' } },
+  { code: 'G7', eurostatCode: 'G7', ecbCode: 'G7', amecoCode: 'G7', isAggregate: true, inEurozone: false, isInternationalBenchmark: true, name: { de: 'G7-Volkswirtschaften', en: 'G7 Economies' } },
 ];
 
-export const EU27_COUNTRY_CODES = GEO_ENTITIES.filter((g) => !g.isAggregate).map((g) => g.code);
+export const EU27_COUNTRY_CODES = GEO_ENTITIES.filter(
+  (g) => !g.isAggregate && !g.isInternationalBenchmark
+).map((g) => g.code);
 
 export interface GeoPreset {
   id: string;
@@ -73,6 +83,11 @@ export const GEO_PRESETS: readonly GeoPreset[] = [
     id: 'north_south',
     label: { de: 'Nord vs. Süd', en: 'North vs. South' },
     geos: ['DE', 'NL', 'SE', 'ES', 'IT', 'GR'],
+  },
+  {
+    id: 'oecd_global',
+    label: { de: 'DE vs. USA · UK · JP · G7', en: 'DE vs. US · UK · JP · G7' },
+    geos: ['DE', 'FR', 'US', 'GB', 'JP', 'G7'],
   },
 ];
 

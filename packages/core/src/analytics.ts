@@ -340,9 +340,9 @@ export function generatePlainLanguageInsights(params: {
     });
   }
 
-  // 3. Special Real Interest Rate insight when comparing HICP Inflation + ECB Policy Rate
+  // 3. Special Real Interest Rate insight when comparing HICP Inflation (or Core HICP) + ECB Policy Rate
   if (
-    indicator.id === 'hicp_inflation' &&
+    (indicator.id === 'hicp_inflation' || indicator.id === 'hicp_core') &&
     overlayIndicator &&
     (overlayIndicator.id === 'ecb_dfr' || overlayIndicator.id === 'ecb_mrr') &&
     overlayDataset
@@ -362,24 +362,27 @@ export function generatePlainLanguageInsights(params: {
       );
       const latestReal = realSeries[realSeries.length - 1];
       if (latestReal) {
+        const isCore = indicator.id === 'hicp_core';
+        const inflLabelDe = isCore ? 'Kerninflation' : 'Inflation';
+        const inflLabelEn = isCore ? 'core inflation' : 'inflation';
         const stanceDe =
           latestReal.realRate > 0.2
-            ? 'leicht restriktiv (Zins liegt über der Inflation)'
+            ? `leicht restriktiv (Zins liegt über der ${inflLabelDe})`
             : latestReal.realRate < -0.2
-              ? 'expansiv (Inflation liegt über dem Leitzins)'
-              : 'nahezu neutral (Zins und Inflation auf Augenhöhe)';
+              ? `expansiv (${inflLabelDe} liegt über dem Leitzins)`
+              : `nahezu neutral (Zins und ${inflLabelDe} auf Augenhöhe)`;
         const stanceEn =
           latestReal.realRate > 0.2
-            ? 'mildly restrictive (policy rate sits above inflation)'
+            ? `mildly restrictive (policy rate sits above ${inflLabelEn})`
             : latestReal.realRate < -0.2
-              ? 'accommodative (inflation exceeds the policy rate)'
-              : 'roughly neutral (rate and inflation are balanced)';
+              ? `accommodative (${inflLabelEn} exceeds the policy rate)`
+              : `roughly neutral (rate and ${inflLabelEn} are balanced)`;
         insights.push({
           kind: 'real_rate',
           text:
             locale === 'de'
-              ? `Realzins-Check (${getGeoLabel(refGeo.geo, locale)}, ${formatPeriodLabel(latestReal.period, locale)}): Leitzins ${formatNumber(latestReal.policyRate, locale, 2)} % minus Inflation ${formatNumber(latestReal.inflation, locale, 1)} % = ${formatSignedDelta(latestReal.realRate, 'pct', locale)} → geldpolitisch ${stanceDe}.`
-              : `Real-rate check (${getGeoLabel(refGeo.geo, locale)}, ${formatPeriodLabel(latestReal.period, locale)}): Policy rate ${formatNumber(latestReal.policyRate, locale, 2)}% minus inflation ${formatNumber(latestReal.inflation, locale, 1)}% = ${formatSignedDelta(latestReal.realRate, 'pct', locale)} → monetary stance is ${stanceEn}.`,
+              ? `Realzins-Check (${getGeoLabel(refGeo.geo, locale)}, ${formatPeriodLabel(latestReal.period, locale)}): Leitzins ${formatNumber(latestReal.policyRate, locale, 2)}\u00A0% minus ${inflLabelDe} ${formatNumber(latestReal.inflation, locale, 1)}\u00A0% = ${formatSignedDelta(latestReal.realRate, 'pct', locale)} → geldpolitisch ${stanceDe}.`
+              : `Real-rate check (${getGeoLabel(refGeo.geo, locale)}, ${formatPeriodLabel(latestReal.period, locale)}): Policy rate ${formatNumber(latestReal.policyRate, locale, 2)}% minus ${inflLabelEn} ${formatNumber(latestReal.inflation, locale, 1)}% = ${formatSignedDelta(latestReal.realRate, 'pct', locale)} → monetary stance is ${stanceEn}.`,
         });
       }
     }
@@ -396,10 +399,27 @@ export function generatePlainLanguageInsights(params: {
         fromPeriod
       );
       if (ovStats) {
-        const diff =
-          indicator.unit === overlayIndicator.unit
-            ? focus.stats.latest.value - ovStats.latest.value
-            : null;
+        let diff: number | null = null;
+        if (indicator.unit === overlayIndicator.unit) {
+          const primaryPts = filterPointsFrom(dataset.series[focus.geo] ?? [], fromPeriod).filter(
+            (p) => !p.isForecast
+          );
+          const ovMap = new Map(
+            filterPointsFrom(overlayPts, fromPeriod)
+              .filter((p) => !p.isForecast)
+              .map((p) => [p.period, p.value])
+          );
+          for (let i = primaryPts.length - 1; i >= 0; i--) {
+            const matchedOv = ovMap.get(primaryPts[i].period);
+            if (matchedOv !== undefined) {
+              diff = primaryPts[i].value - matchedOv;
+              break;
+            }
+          }
+          if (diff === null) {
+            diff = focus.stats.latest.value - ovStats.latest.value;
+          }
+        }
         const corrText = corr
           ? locale === 'de'
             ? ` (Gleichlauf r = ${formatNumber(corr.pearsonR, locale, 2)})`

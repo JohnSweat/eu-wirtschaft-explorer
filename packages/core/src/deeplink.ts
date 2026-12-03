@@ -4,8 +4,15 @@ import {
   WorkbenchTabSchema,
   type WorkbenchState,
 } from './schemas.js';
-import { INDICATOR_MAP } from './catalog.js';
+import {
+  EU27_MAP_INDICATOR_IDS,
+  INDICATOR_MAP,
+  NUTS2_MAP_INDICATOR_IDS,
+} from './catalog.js';
 import { normalizeGeoCode } from './vocabulary.js';
+
+const VALID_EU27_MAP_SET = new Set<string>(EU27_MAP_INDICATOR_IDS);
+const VALID_NUTS2_MAP_SET = new Set<string>(NUTS2_MAP_INDICATOR_IDS);
 
 export const DEFAULT_GITHUB_PAGES_URL =
   'https://johnsweat.github.io/eu-wirtschaft-explorer/';
@@ -81,11 +88,14 @@ export function parseWorkbenchSearch(search: string): WorkbenchState {
   }
 
   const rawMapIndicator = params.get('mapIndicator');
-  if (rawMapIndicator && INDICATOR_MAP.has(rawMapIndicator)) {
-    const def = INDICATOR_MAP.get(rawMapIndicator)!;
-    if ((out.mapMode === 'nuts2' && def.isRegional) || (out.mapMode === 'eu27' && !def.isRegional)) {
+  if (rawMapIndicator) {
+    if (out.mapMode === 'nuts2' && VALID_NUTS2_MAP_SET.has(rawMapIndicator)) {
+      out.mapIndicator = rawMapIndicator;
+    } else if (out.mapMode === 'eu27' && VALID_EU27_MAP_SET.has(rawMapIndicator)) {
       out.mapIndicator = rawMapIndicator;
     }
+  } else if (out.mapMode === 'nuts2') {
+    out.mapIndicator = 'nuts2_gdp_per_capita';
   }
 
   const rawIndicator = params.get('indicator');
@@ -104,6 +114,10 @@ export function parseWorkbenchSearch(search: string): WorkbenchState {
     } else if (INDICATOR_MAP.has(rawOverlay) && !INDICATOR_MAP.get(rawOverlay)!.isRegional) {
       out.overlay = rawOverlay;
     }
+  } else if (rawIndicator && out.indicator !== 'hicp_inflation') {
+    // When deep-linking directly to another indicator (e.g. ?indicator=oecd_cli) without an explicit overlay,
+    // do not inherit the default HICP overlay (ecb_dfr).
+    out.overlay = null;
   }
 
   const rawGeo = params.get('geo');
