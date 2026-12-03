@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "generatedAt": "2026-12-03T14:23:26.851Z",
+  "generatedAt": "2026-12-03T14:34:50.709Z",
   "basePagesUrl": "https://johnsweat.github.io/eu-wirtschaft-explorer/",
   "datasets": {
     "ameco_debt_gdp": {
@@ -204,20 +204,20 @@
     {
       "source": "ecb",
       "wave": 1,
-      "status": "active",
-      "indicatorCount": 4,
-      "lastFetchedAt": "2026-12-03T12:56:31.487Z"
-    },
-    {
-      "source": "ameco",
-      "wave": 1,
       "status": "stale",
       "indicatorCount": 4,
-      "lastFetchedAt": "2026-12-02T19:54:16.520Z",
+      "lastFetchedAt": "2026-12-03T12:56:31.487Z",
       "note": {
         "de": "Einzelne Zeitreihen nutzten beim letzten Lauf den vorherigen Snapshot.",
         "en": "One or more series retained the previous snapshot on the latest run."
       }
+    },
+    {
+      "source": "ameco",
+      "wave": 1,
+      "status": "active",
+      "indicatorCount": 4,
+      "lastFetchedAt": "2026-12-02T19:54:16.520Z"
     },
     {
       "source": "bundesbank",
