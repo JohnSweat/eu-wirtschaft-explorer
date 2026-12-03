@@ -15,6 +15,6 @@
     "@eu-wirtschaft/core": "workspace:*",
     "@eu-wirtschaft/data-pipeline": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.0",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   }
 }
