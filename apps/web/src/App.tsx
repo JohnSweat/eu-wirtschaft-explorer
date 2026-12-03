@@ -1,23 +1,27 @@
-import { useMemo, useState } from 'react';
-import { INDICATOR_MAP } from '@eu-wirtschaft/core';
+import { Suspense, lazy, useCallback, useMemo, useState } from 'react';
+import { INDICATOR_MAP, isIndicatorAvailable } from '@eu-wirtschaft/core';
 import { TerminalHeader } from './components/TerminalHeader';
 import { OverviewTab } from './components/OverviewTab';
 import { CompareTab } from './components/CompareTab';
-import { EuropeMapView } from './components/EuropeMapView';
 import { ForecastsTab } from './components/ForecastsTab';
 import { GermanyMarketsTab } from './components/GermanyMarketsTab';
 import { GlossaryDrawer } from './components/GlossaryDrawer';
+import { DataState } from './components/DataState';
 import { useManifest, useTimeSeriesDatasets } from './hooks/useDataStore';
 import { useWorkbenchUrl } from './hooks/useWorkbenchUrl';
 
+// Lazy-load GISCO Map tab so initial bundle stays compact (WEB-05)
+const EuropeMapView = lazy(() =>
+  import('./components/EuropeMapView').then((m) => ({ default: m.EuropeMapView }))
+);
+
 export function App() {
   const { state, updateState, getShareableUrl } = useWorkbenchUrl();
-  const { manifest, error: manifestError } = useManifest();
+  const { manifest, error: manifestError, retry: retryManifest } = useManifest();
 
   const [glossaryOpen, setGlossaryOpen] = useState(false);
   const [glossaryHighlight, setGlossaryHighlight] = useState<string | null>(null);
 
-  // Only request valid, non-regional indicators that exist in manifest (eliminates 404s on bad/Wave-2 deep links)
   const neededIndicators = useMemo(() => {
     const base = new Set<string>([
       'hicp_inflation',
@@ -31,7 +35,7 @@ export function App() {
       if (!id) return;
       const def = INDICATOR_MAP.get(id);
       if (!def || def.isRegional) return;
-      if (def.requiresSecret && !manifest?.datasets[id]) return;
+      if (!isIndicatorAvailable(def, manifest)) return;
       if (manifest && !manifest.datasets[id]) return;
       base.add(id);
     };
@@ -55,20 +59,25 @@ export function App() {
       addIfValidTimeseries('hicp_core');
       addIfValidTimeseries('hicp_energy');
       addIfValidTimeseries('hicp_food');
+      addIfValidTimeseries('hicp_neig');
       addIfValidTimeseries('hicp_services');
-      addIfValidTimeseries('destatis_cpi_energy');
+      addIfValidTimeseries('destatis_cpi');
     }
     return Array.from(base);
   }, [state.tab, state.indicator, state.overlay, state.mapMode, state.mapIndicator, manifest]);
 
-  const { datasets } = useTimeSeriesDatasets(neededIndicators);
+  const { datasets, errors, retry: retryDatasets } = useTimeSeriesDatasets(neededIndicators);
 
-  const handleOpenGlossaryTerm = (termId: string) => {
+  const handleOpenGlossaryTerm = useCallback((termId: string) => {
     setGlossaryHighlight(termId);
     setGlossaryOpen(true);
-  };
+  }, []);
 
-  const handleCopyLink = async (): Promise<boolean> => {
+  const handleCloseGlossary = useCallback(() => {
+    setGlossaryOpen(false);
+  }, []);
+
+  const handleCopyLink = useCallback(async (): Promise<boolean> => {
     const url = getShareableUrl();
     try {
       await navigator.clipboard.writeText(url);
@@ -77,7 +86,7 @@ export function App() {
       const res = window.prompt(state.lang === 'de' ? 'Link kopieren:' : 'Copy link:', url);
       return res !== null;
     }
-  };
+  }, [getShareableUrl, state.lang]);
 
   return (
     <div className="app-shell">
@@ -85,17 +94,7 @@ export function App() {
         activeTab={state.tab}
         lang={state.lang}
         manifest={manifest}
-        onSelectTab={(tab) => {
-          if (
-            tab === 'germany' &&
-            state.tab !== 'germany' &&
-            ['hicp_core', 'hicp_energy', 'hicp_food', 'hicp_services'].includes(state.indicator)
-          ) {
-            updateState({ tab, indicator: 'de_mortgage_10y' });
-          } else {
-            updateState({ tab });
-          }
-        }}
+        onSelectTab={(tab) => updateState({ tab })}
         onToggleLang={(lang) => updateState({ lang })}
         onOpenGlossary={() => {
           setGlossaryHighlight(null);
@@ -107,10 +106,13 @@ export function App() {
       <main className="main-content">
         {manifestError && (
           <div className="panel">
-            <div className="panel-body" style={{ color: 'var(--accent-coral)' }}>
-              {state.lang === 'de'
-                ? `Daten-Manifest konnte nicht geladen werden (${manifestError}). Bitte führe zuerst "pnpm pipeline:fetch" aus.`
-                : `Could not load data manifest (${manifestError}). Please run "pnpm pipeline:fetch" first.`}
+            <div className="panel-body">
+              <DataState
+                lang={state.lang}
+                loadingMessage={{ de: 'Lade Manifest…', en: 'Loading manifest…' }}
+                error={manifestError}
+                onRetry={retryManifest}
+              />
             </div>
           </div>
         )}
@@ -118,9 +120,11 @@ export function App() {
         {state.tab === 'overview' && (
           <OverviewTab
             datasets={datasets}
+            errors={errors}
             manifest={manifest}
             lang={state.lang}
             onNavigate={updateState}
+            onRetry={retryDatasets}
           />
         )}
 
@@ -128,31 +132,53 @@ export function App() {
           <CompareTab
             state={state}
             datasets={datasets}
+            errors={errors}
             manifest={manifest}
             lang={state.lang}
             onChange={updateState}
             onOpenGlossaryTerm={handleOpenGlossaryTerm}
+            onRetry={retryDatasets}
           />
         )}
 
         {state.tab === 'map' && (
-          <EuropeMapView
-            state={state}
-            datasets={datasets}
-            lang={state.lang}
-            onChange={updateState}
-            onOpenGlossaryTerm={handleOpenGlossaryTerm}
-          />
+          <Suspense
+            fallback={
+              <div className="panel">
+                <div className="panel-body">
+                  <DataState
+                    lang={state.lang}
+                    loadingMessage={{
+                      de: 'Lade Kartenmodul…',
+                      en: 'Loading map view…',
+                    }}
+                  />
+                </div>
+              </div>
+            }
+          >
+            <EuropeMapView
+              state={state}
+              datasets={datasets}
+              errors={errors}
+              lang={state.lang}
+              onChange={updateState}
+              onOpenGlossaryTerm={handleOpenGlossaryTerm}
+              onRetry={retryDatasets}
+            />
+          </Suspense>
         )}
 
         {state.tab === 'forecasts' && (
           <ForecastsTab
             state={state}
             datasets={datasets}
+            errors={errors}
             manifest={manifest}
             lang={state.lang}
             onChange={updateState}
             onOpenGlossaryTerm={handleOpenGlossaryTerm}
+            onRetry={retryDatasets}
           />
         )}
 
@@ -160,10 +186,12 @@ export function App() {
           <GermanyMarketsTab
             state={state}
             datasets={datasets}
+            errors={errors}
             manifest={manifest}
             lang={state.lang}
             onNavigate={updateState}
             onOpenGlossaryTerm={handleOpenGlossaryTerm}
+            onRetry={retryDatasets}
           />
         )}
       </main>
@@ -193,7 +221,7 @@ export function App() {
         open={glossaryOpen}
         highlightId={glossaryHighlight}
         lang={state.lang}
-        onClose={() => setGlossaryOpen(false)}
+        onClose={handleCloseGlossary}
       />
     </div>
   );

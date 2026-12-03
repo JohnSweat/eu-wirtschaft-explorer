@@ -1,8 +1,8 @@
 import { ArrowUpRight } from 'lucide-react';
 import {
   EURO_AREA_CODE,
-  GEO_ENTITIES,
   GEO_PRESETS,
+  checkMaastricht,
   computeSeriesStats,
   formatPeriodLabel,
   formatUnitValue,
@@ -17,15 +17,19 @@ import {
 } from '@eu-wirtschaft/core';
 import { MacroChart } from './MacroChart';
 import { ExplainerPanel } from './ExplainerPanel';
+import { GeoChipPicker } from './GeoChipPicker';
+import { DataState } from './DataState';
 import { SERIES_COLORS } from '../constants/colors';
 
 interface ForecastsTabProps {
   state: WorkbenchState;
   datasets: Record<string, IndicatorDataset>;
+  errors: Record<string, string>;
   manifest: DataManifest | null;
   lang: Locale;
   onChange: (patch: Partial<WorkbenchState>) => void;
   onOpenGlossaryTerm: (termId: string) => void;
+  onRetry: (id?: string) => void;
 }
 
 const FORECAST_IDS = [
@@ -41,16 +45,21 @@ const OECD_PREVIEW_GEOS = ['DE', 'FR', 'US', 'GB', 'JP', 'G7'] as const;
 export function ForecastsTab({
   state,
   datasets,
+  errors,
   manifest,
   lang,
   onChange,
   onOpenGlossaryTerm,
+  onRetry,
 }: ForecastsTabProps) {
-  const activeId = (FORECAST_IDS as readonly string[]).includes(state.indicator)
-    ? state.indicator
+  // Isolated forecast indicator (`state.fcIndicator`, WEB-01) so switching tabs never clobbers CompareTab
+  const activeId = (FORECAST_IDS as readonly string[]).includes(state.fcIndicator)
+    ? state.fcIndicator
     : 'ameco_gdp_growth';
   const indicator = getIndicator(activeId)!;
   const dataset = datasets[activeId] ?? null;
+  const debtDs = datasets.ameco_debt_gdp ?? null;
+  const fiscalDs = datasets.ameco_fiscal_balance ?? null;
 
   const oecdIndicator = getIndicator('oecd_cli')!;
   const oecdDataset = datasets.oecd_cli ?? null;
@@ -77,10 +86,6 @@ export function ForecastsTab({
           (g) => !dataset || dataset.series[g]
         );
 
-  const addableGeos = GEO_ENTITIES.filter(
-    (g) => availableGeos.includes(g.code) && !activeGeos.includes(g.code)
-  );
-
   const euForecastPresets = GEO_PRESETS.filter(
     (p) => !p.geos.some((g) => getGeoEntity(g)?.isInternationalBenchmark)
   );
@@ -97,12 +102,17 @@ export function ForecastsTab({
   })();
 
   const forecastStart = dataset?.forecastStartPeriod ?? '2026';
+  const showMaastrichtCol = activeId === 'ameco_debt_gdp' || activeId === 'ameco_fiscal_balance';
 
   return (
     <>
       <section className="query-builder">
         <div className="sentence-row">
-          <div className="segmented" role="group" aria-label="Forecast Indicator">
+          <div
+            className="segmented"
+            role="group"
+            aria-label={lang === 'de' ? 'Prognose-Indikator' : 'Forecast Indicator'}
+          >
             {FORECAST_IDS.map((id) => {
               const def = getIndicator(id)!;
               return (
@@ -111,7 +121,8 @@ export function ForecastsTab({
                   id={`forecast-select-${id}`}
                   type="button"
                   className={activeId === id ? 'active' : ''}
-                  onClick={() => onChange({ indicator: id })}
+                  aria-pressed={activeId === id}
+                  onClick={() => onChange({ fcIndicator: id })}
                 >
                   {t(def.shortTitle, lang)}
                 </button>
@@ -136,51 +147,19 @@ export function ForecastsTab({
 
         <div className="sentence-row">
           <span className="sentence-word">{lang === 'de' ? 'Länder:' : 'Countries:'}</span>
-          <div className="geo-chips-wrap">
-            {activeGeos.map((code, idx) => (
-              <span key={code} className="geo-chip">
-                <span
-                  className="geo-chip-dot"
-                  style={{ backgroundColor: SERIES_COLORS[idx % SERIES_COLORS.length] }}
-                />
-                <span>
-                  {code} · {getGeoLabel(code, lang)}
-                </span>
-                {activeGeos.length > 1 && (
-                  <button
-                    type="button"
-                    aria-label={lang === 'de' ? `${code} entfernen` : `Remove ${code}`}
-                    onClick={() =>
-                      onChange({ geo: activeGeos.filter((g) => g !== code) })
-                    }
-                  >
-                    ×
-                  </button>
-                )}
-              </span>
-            ))}
-
-            {addableGeos.length > 0 && activeGeos.length < 7 && (
-              <select
-                id="forecast-add-geo"
-                aria-label={lang === 'de' ? 'Land zur Prognose hinzufügen' : 'Add country to forecast'}
-                className="terminal-select"
-                value=""
-                onChange={(e) => {
-                  if (e.target.value) {
-                    onChange({ geo: [...activeGeos, e.target.value] });
-                  }
-                }}
-              >
-                <option value="">{lang === 'de' ? '+ Land' : '+ Country'}</option>
-                {addableGeos.map((g) => (
-                  <option key={g.code} value={g.code}>
-                    {g.code} — {t(g.name, lang)}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
+          <GeoChipPicker
+            activeGeos={activeGeos}
+            availableGeos={availableGeos}
+            lang={lang}
+            selectId="forecast-add-geo"
+            selectAriaLabel={{
+              de: 'Land zur Prognose hinzufügen',
+              en: 'Add country to forecast',
+            }}
+            addPlaceholder={{ de: '+ Land', en: '+ Country' }}
+            onAdd={(code) => onChange({ geo: [...activeGeos, code].slice(0, 7) })}
+            onRemove={(code) => onChange({ geo: activeGeos.filter((g) => g !== code) })}
+          />
         </div>
 
         <div className="presets-bar">
@@ -207,7 +186,7 @@ export function ForecastsTab({
       </section>
 
       <div className="workbench-grid">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
+        <div className="stack-16">
           <section className="panel">
             <div className="panel-header">
               <div className="panel-title-group">
@@ -230,9 +209,15 @@ export function ForecastsTab({
                   lang={lang}
                 />
               ) : (
-                <div className="loading-bar">
-                  {lang === 'de' ? 'Lade AMECO-Prognosen…' : 'Loading AMECO forecasts…'}
-                </div>
+                <DataState
+                  lang={lang}
+                  loadingMessage={{
+                    de: 'Lade AMECO-Prognosen…',
+                    en: 'Loading AMECO forecasts…',
+                  }}
+                  error={errors[activeId]}
+                  onRetry={() => onRetry(activeId)}
+                />
               )}
             </div>
           </section>
@@ -256,16 +241,15 @@ export function ForecastsTab({
                       {yearsToDisplay.map((yr) => (
                         <th key={yr} className="num">
                           {yr}{' '}
-                          {yr >= forecastStart
-                            ? lang === 'de'
-                              ? '(Prog.)'
-                              : '(Fcst)'
-                            : ''}
+                          {yr >= forecastStart ? (lang === 'de' ? '(Prog.)' : '(Fcst)') : ''}
                         </th>
                       ))}
-                      {(activeId === 'ameco_debt_gdp' ||
-                        activeId === 'ameco_fiscal_balance') && (
-                        <th>{lang === 'de' ? 'Maastricht-Check' : 'Maastricht Check'}</th>
+                      {showMaastrichtCol && (
+                        <th>
+                          {lang === 'de'
+                            ? 'Maastricht (Ist / Prog.)'
+                            : 'Maastricht (Actual / Fcst)'}
+                        </th>
                       )}
                     </tr>
                   </thead>
@@ -273,19 +257,17 @@ export function ForecastsTab({
                     {activeGeos.map((geo, idx) => {
                       const pts = dataset.series[geo] ?? [];
                       const byYear = new Map(pts.map((p) => [p.period, p.value]));
-                      const endVal = byYear.get(yearsToDisplay[yearsToDisplay.length - 1]);
+                      const maastricht = showMaastrichtCol
+                        ? checkMaastricht(debtDs?.series[geo], fiscalDs?.series[geo], geo)
+                        : null;
+
                       return (
                         <tr key={geo}>
                           <td>
                             <span
-                              style={{
-                                display: 'inline-block',
-                                width: '8px',
-                                height: '8px',
-                                borderRadius: '50%',
-                                background: SERIES_COLORS[idx % SERIES_COLORS.length],
-                                marginRight: '8px',
-                              }}
+                              className="series-dot"
+                              style={{ background: SERIES_COLORS[idx % SERIES_COLORS.length] }}
+                              aria-hidden="true"
                             />
                             <strong className="mono">{geo}</strong> · {getGeoLabel(geo, lang)}
                           </td>
@@ -307,33 +289,53 @@ export function ForecastsTab({
                               </td>
                             );
                           })}
-                          {activeId === 'ameco_debt_gdp' && (
+                          {showMaastrichtCol && maastricht && (
                             <td>
-                              {endVal !== undefined ? (
-                                endVal <= 60 ? (
-                                  <span className="badge badge-active">≤ 60 %</span>
-                                ) : (
-                                  <span className="badge badge-coral">
-                                    {lang === 'de' ? '> 60 % Grenze' : '> 60% limit'}
+                              {maastricht.isAggregate ? (
+                                <span
+                                  className="badge badge-muted"
+                                  title={
+                                    lang === 'de'
+                                      ? 'Aggregat: Art.-126-AEUV-Defizitverfahren gelten nur für Einzelstaaten'
+                                      : 'Aggregate: Art. 126 TFEU EDP rules legally apply to member states only'
+                                  }
+                                >
+                                  {lang === 'de' ? 'Aggregat (Info)' : 'Aggregate (info)'}
+                                </span>
+                              ) : activeId === 'ameco_debt_gdp' ? (
+                                <div className="maastricht-pair">
+                                  <span
+                                    className={`badge ${maastricht.actualDebtBreach ? 'badge-coral' : 'badge-active'}`}
+                                  >
+                                    {maastricht.latestActualDebt?.period ?? 'Ist'}:{' '}
+                                    {maastricht.actualDebtBreach ? '> 60 %' : '≤ 60 %'}
                                   </span>
-                                )
+                                  {maastricht.projectedDebt && (
+                                    <span
+                                      className={`badge ${maastricht.projectedDebtBreach ? 'badge-coral' : 'badge-active'}`}
+                                    >
+                                      {maastricht.projectedDebt.period}:{' '}
+                                      {maastricht.projectedDebtBreach ? '> 60 %' : '≤ 60 %'}
+                                    </span>
+                                  )}
+                                </div>
                               ) : (
-                                '—'
-                              )}
-                            </td>
-                          )}
-                          {activeId === 'ameco_fiscal_balance' && (
-                            <td>
-                              {endVal !== undefined ? (
-                                endVal >= -3 ? (
-                                  <span className="badge badge-active">≥ −3 %</span>
-                                ) : (
-                                  <span className="badge badge-coral">
-                                    {lang === 'de' ? '< −3 % Defizit' : '< −3% deficit'}
+                                <div className="maastricht-pair">
+                                  <span
+                                    className={`badge ${maastricht.actualFiscalBreach ? 'badge-coral' : 'badge-active'}`}
+                                  >
+                                    {maastricht.latestActualFiscal?.period ?? 'Ist'}:{' '}
+                                    {maastricht.actualFiscalBreach ? '< −3 %' : '≥ −3 %'}
                                   </span>
-                                )
-                              ) : (
-                                '—'
+                                  {maastricht.projectedFiscal && (
+                                    <span
+                                      className={`badge ${maastricht.projectedFiscalBreach ? 'badge-coral' : 'badge-active'}`}
+                                    >
+                                      {maastricht.projectedFiscal.period}:{' '}
+                                      {maastricht.projectedFiscalBreach ? '< −3 %' : '≥ −3 %'}
+                                    </span>
+                                  )}
+                                </div>
                               )}
                             </td>
                           )}
@@ -359,7 +361,7 @@ export function ForecastsTab({
                     OECD SDMX · {oecdIndicator.datasetCode}
                   </span>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div className="action-row-inline">
                   <button
                     id="forecasts-oecd-glossary-btn"
                     type="button"
@@ -385,7 +387,7 @@ export function ForecastsTab({
                     <span>
                       {lang === 'de' ? 'Im Baukasten vergleichen' : 'Compare in Builder'}
                     </span>
-                    <ArrowUpRight size={12} />
+                    <ArrowUpRight size={12} aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -412,7 +414,7 @@ export function ForecastsTab({
                               <span className="mono" style={{ fontWeight: 600 }}>
                                 {geo}
                               </span>
-                              <span className="mono" style={{ color: 'var(--text-muted)', fontSize: '10.5px' }}>
+                              <span className="mono muted-sub">
                                 {formatPeriodLabel(stats.latest.period, lang)}
                               </span>
                             </div>
@@ -421,12 +423,14 @@ export function ForecastsTab({
                               style={{
                                 fontSize: '16px',
                                 fontWeight: 600,
-                                color: aboveTrend ? 'var(--accent-emerald)' : 'var(--accent-amber)',
+                                color: aboveTrend
+                                  ? 'var(--accent-emerald)'
+                                  : 'var(--accent-amber)',
                               }}
                             >
                               {formatUnitValue(stats.latest.value, 'index', lang)}
                             </div>
-                            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                            <span className="muted-sub">
                               {aboveTrend
                                 ? lang === 'de'
                                   ? 'Über Trend (100)'
@@ -441,11 +445,15 @@ export function ForecastsTab({
                     </div>
                   </>
                 ) : (
-                  <div className="loading-bar">
-                    {lang === 'de'
-                      ? 'Lade OECD-Frühindikatoren (CLI)…'
-                      : 'Loading OECD Leading Indicators (CLI)…'}
-                  </div>
+                  <DataState
+                    lang={lang}
+                    loadingMessage={{
+                      de: 'Lade OECD-Frühindikatoren (CLI)…',
+                      en: 'Loading OECD Leading Indicators (CLI)…',
+                    }}
+                    error={errors.oecd_cli}
+                    onRetry={() => onRetry('oecd_cli')}
+                  />
                 )}
               </div>
             </section>

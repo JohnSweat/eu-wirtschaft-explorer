@@ -1,13 +1,17 @@
 import {
-  EURO_AREA_CODE,
   computeRealInterestRateSeries,
   computeSeriesStats,
+  evaluateIndicatorDeltaTone,
   formatPeriodLabel,
   formatSignedDelta,
   formatUnitValue,
   getAllTimeSeriesIndicators,
   getGeoLabel,
   getIndicator,
+  isEcbRateApplicable,
+  isIndicatorAvailable,
+  isRealRatePair,
+  selectEuroAreaSeries,
   t,
   type DataManifest,
   type IndicatorDataset,
@@ -17,39 +21,41 @@ import {
 import { QueryBuilderBar } from './QueryBuilderBar';
 import { MacroChart } from './MacroChart';
 import { ExplainerPanel } from './ExplainerPanel';
+import { DataState } from './DataState';
 import { SERIES_COLORS } from '../constants/colors';
 
 interface CompareTabProps {
   state: WorkbenchState;
   datasets: Record<string, IndicatorDataset>;
+  errors: Record<string, string>;
   manifest: DataManifest | null;
   lang: Locale;
   onChange: (patch: Partial<WorkbenchState>) => void;
   onOpenGlossaryTerm: (termId: string) => void;
+  onRetry: (id?: string) => void;
 }
 
 export function CompareTab({
   state,
   datasets,
+  errors,
   manifest,
   lang,
   onChange,
   onOpenGlossaryTerm,
+  onRetry,
 }: CompareTabProps) {
   const availableIndicators = getAllTimeSeriesIndicators().filter((i) => {
     if (i.isForecastCapable) return false;
-    if (i.requiresSecret && !manifest?.datasets[i.id]) return false;
+    if (!isIndicatorAvailable(i, manifest)) return false;
     if (manifest && !manifest.datasets[i.id]) return false;
     return true;
   });
   const validCompareIds = new Set(availableIndicators.map((i) => i.id));
 
-  // Coerce forecast/regional/secret-missing/unknown indicators cleanly so select, chart & table stay 100% in sync
   const requestedDef = getIndicator(state.indicator);
   const isSecretDatasetUnavailable = Boolean(
-    requestedDef &&
-      requestedDef.requiresSecret &&
-      (!manifest || !manifest.datasets[requestedDef.id])
+    requestedDef && requestedDef.requiresSecret && !isIndicatorAvailable(requestedDef, manifest)
   );
   const isUnavailableSnapshot = Boolean(
     requestedDef &&
@@ -80,23 +86,15 @@ export function CompareTab({
         : availableGeos.slice(0, 4)
     : state.geo;
 
-  const rateSeries =
-    overlayDataset?.series[EURO_AREA_CODE] ??
-    overlayDataset?.series.EA20 ??
-    (overlayDataset ? Object.values(overlayDataset.series)[0] : undefined);
-
+  const rateSeries = selectEuroAreaSeries(overlayDataset);
   const showRealRateCol =
-    (indicator.id === 'hicp_inflation' || indicator.id === 'hicp_core') &&
-    overlayIndicator &&
-    (overlayIndicator.id === 'ecb_dfr' || overlayIndicator.id === 'ecb_mrr') &&
-    Boolean(rateSeries);
+    isRealRatePair(indicator.id, overlayIndicator?.id) && Boolean(rateSeries);
 
-  const getDeltaColor = (delta: number): string => {
-    if (Math.abs(delta) < 0.05 || indicator.higherIsBetter === null) {
-      return 'var(--text-secondary)';
-    }
-    const isGood = indicator.higherIsBetter ? delta > 0 : delta < 0;
-    return isGood ? 'var(--accent-emerald)' : 'var(--accent-amber)';
+  const getDeltaColor = (latestVal: number, earliestVal: number): string => {
+    const tone = evaluateIndicatorDeltaTone(indicator, latestVal, earliestVal);
+    if (tone === 'good') return 'var(--accent-emerald)';
+    if (tone === 'bad') return 'var(--accent-amber)';
+    return 'var(--text-secondary)';
   };
 
   return (
@@ -129,7 +127,7 @@ export function CompareTab({
       />
 
       <div className="workbench-grid">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
+        <div className="stack-16">
           <section className="panel">
             <div className="panel-header">
               <div className="panel-title-group">
@@ -156,9 +154,12 @@ export function CompareTab({
                   overlayDataset={overlayDataset}
                 />
               ) : (
-                <div className="loading-bar">
-                  {lang === 'de' ? 'Lade Zeitreihen…' : 'Loading time series…'}
-                </div>
+                <DataState
+                  lang={lang}
+                  loadingMessage={{ de: 'Lade Zeitreihen…', en: 'Loading time series…' }}
+                  error={errors[indicator.id]}
+                  onRetry={() => onRetry(indicator.id)}
+                />
               )}
             </div>
           </section>
@@ -188,7 +189,7 @@ export function CompareTab({
                       </th>
                       {showRealRateCol && (
                         <th className="num">
-                          {lang === 'de' ? 'Realzins' : 'Real Rate'}
+                          {lang === 'de' ? 'Ex-post-Realzins' : 'Ex-Post Real Rate'}
                         </th>
                       )}
                     </tr>
@@ -199,9 +200,15 @@ export function CompareTab({
                       const stats = computeSeriesStats(pts, state.from);
                       if (!stats) return null;
 
+                      const ecbApplies = isEcbRateApplicable(geo, stats.latest.period);
                       let realVal: number | null = null;
-                      if (showRealRateCol && rateSeries) {
-                        const rr = computeRealInterestRateSeries(rateSeries, pts, state.from);
+                      if (showRealRateCol && rateSeries && ecbApplies) {
+                        const rr = computeRealInterestRateSeries(
+                          rateSeries,
+                          pts,
+                          state.from,
+                          geo
+                        );
                         realVal = rr.length > 0 ? rr[rr.length - 1].realRate : null;
                       }
 
@@ -209,14 +216,9 @@ export function CompareTab({
                         <tr key={geo}>
                           <td>
                             <span
-                              style={{
-                                display: 'inline-block',
-                                width: '8px',
-                                height: '8px',
-                                borderRadius: '50%',
-                                background: SERIES_COLORS[idx % SERIES_COLORS.length],
-                                marginRight: '8px',
-                              }}
+                              className="series-dot"
+                              style={{ background: SERIES_COLORS[idx % SERIES_COLORS.length] }}
+                              aria-hidden="true"
                             />
                             <strong className="mono">{geo}</strong> · {getGeoLabel(geo, lang)}
                           </td>
@@ -225,12 +227,20 @@ export function CompareTab({
                               {formatUnitValue(stats.latest.value, indicator.unit, lang)}
                             </strong>
                           </td>
-                          <td className="mono" style={{ color: 'var(--text-muted)' }}>
+                          <td className="mono muted-cell">
                             {formatPeriodLabel(stats.latest.period, lang)}
+                            {stats.latest.status === 'e' && (
+                              <span className="badge badge-muted status-mini">Flash</span>
+                            )}
+                            {stats.latest.status === 'p' && (
+                              <span className="badge badge-muted status-mini">
+                                {lang === 'de' ? 'vorl.' : 'prov.'}
+                              </span>
+                            )}
                           </td>
                           <td className="num">
                             {formatUnitValue(stats.max.value, indicator.unit, lang)}{' '}
-                            <span style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+                            <span className="muted-sub">
                               ({formatPeriodLabel(stats.max.period, lang)})
                             </span>
                           </td>
@@ -239,22 +249,31 @@ export function CompareTab({
                           </td>
                           <td
                             className="num"
-                            style={{ color: getDeltaColor(stats.deltaFromStart) }}
+                            style={{ color: getDeltaColor(stats.latest.value, stats.earliest.value) }}
                           >
                             {formatSignedDelta(stats.deltaFromStart, indicator.unit, lang)}
                           </td>
                           {showRealRateCol && (
                             <td
                               className="num"
+                              title={
+                                !ecbApplies
+                                  ? lang === 'de'
+                                    ? 'Nicht-Euroraum: EZB-Leitzins gilt hier nicht'
+                                    : 'Non-Euro Area: ECB policy rate does not apply'
+                                  : undefined
+                              }
                               style={{
                                 color:
-                                  realVal !== null && realVal >= 0
-                                    ? 'var(--accent-emerald)'
-                                    : 'var(--accent-coral)',
+                                  realVal === null
+                                    ? 'var(--text-muted)'
+                                    : realVal >= 0
+                                      ? 'var(--accent-emerald)'
+                                      : 'var(--accent-coral)',
                               }}
                             >
                               {realVal !== null
-                                ? formatSignedDelta(realVal, 'pct', lang)
+                                ? formatSignedDelta(realVal, 'pct', lang, 2)
                                 : '—'}
                             </td>
                           )}

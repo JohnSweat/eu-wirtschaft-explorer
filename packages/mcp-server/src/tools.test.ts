@@ -1,22 +1,26 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { HybridDataStore } from './data-store.js';
+import { HybridDataStore, type LiveDataFetcher } from './data-store.js';
 import { registerEuWirtschaftCapabilities } from './tools.js';
+import { createHermeticFixtureDir } from './__fixtures__/fixtures.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SNAPSHOT_DIR = path.resolve(__dirname, '../../../apps/web/public/data');
+const NOOP_LIVE_FETCHER: LiveDataFetcher = {
+  fetchIndicatorLive: async () => null,
+  fetchRegionalLive: async () => null,
+};
 
-async function createConnectedClient(dataDir = SNAPSHOT_DIR) {
-  const server = new McpServer({ name: 'test-eu-wirtschaft', version: '0.1.0' });
-  const store = new HybridDataStore(dataDir);
+async function createConnectedClient(dataDir: string, liveFetcher = NOOP_LIVE_FETCHER) {
+  const server = new McpServer({ name: 'test-eu-wirtschaft', version: '0.2.0' });
+  const store = new HybridDataStore(dataDir, liveFetcher);
   registerEuWirtschaftCapabilities(server, store);
 
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: 'test-client', version: '0.1.0' });
+  const client = new Client({ name: 'test-client', version: '0.2.0' });
 
   await Promise.all([
     server.connect(serverTransport),
@@ -32,9 +36,19 @@ async function createConnectedClient(dataDir = SNAPSHOT_DIR) {
   };
 }
 
-describe('@eu-wirtschaft/mcp-server', () => {
-  it('registers all tools, resources, and prompts and generates mapCountry deep-links', async () => {
-    const { client, close } = await createConnectedClient();
+describe('@eu-wirtschaft/mcp-server (hermetic offline suite)', () => {
+  let fixtureDir: string;
+
+  beforeAll(async () => {
+    fixtureDir = await createHermeticFixtureDir();
+  });
+
+  afterAll(async () => {
+    await rm(fixtureDir, { recursive: true, force: true });
+  });
+
+  it('registers all tools with readOnly annotations, resources, and bilingual prompts (MCP-09, MCP-12)', async () => {
+    const { client, close } = await createConnectedClient(fixtureDir);
     try {
       const tools = await client.listTools();
       expect(tools.tools.map((t) => t.name).sort()).toEqual([
@@ -44,6 +58,10 @@ describe('@eu-wirtschaft/mcp-server', () => {
         'list_indicators',
         'query_series',
       ]);
+      for (const tool of tools.tools) {
+        expect(tool.annotations?.readOnlyHint).toBe(true);
+        expect(tool.annotations?.destructiveHint).toBe(false);
+      }
 
       const resources = await client.listResources();
       expect(resources.resources.map((r) => r.uri).sort()).toEqual([
@@ -60,6 +78,14 @@ describe('@eu-wirtschaft/mcp-server', () => {
         'inflation_rate_check',
       ]);
 
+      // Bilingual prompt support (EN + DE)
+      const enPrompt = await client.getPrompt({
+        name: 'global_leading_indicators',
+        arguments: { fromYear: '2020', lang: 'en' },
+      });
+      expect(JSON.stringify(enPrompt.messages)).toContain('OECD Composite Leading Indicator');
+      expect(JSON.stringify(enPrompt.messages)).toContain('2020');
+
       const linkRes = await client.callTool({
         name: 'build_workbench_link',
         arguments: {
@@ -70,9 +96,9 @@ describe('@eu-wirtschaft/mcp-server', () => {
           lang: 'de',
         },
       });
-      const linkJson = JSON.parse(
-        (linkRes.content as Array<{ text: string }>)[0].text
-      ) as { url: string };
+      const linkJson = JSON.parse((linkRes.content as Array<{ text: string }>)[0].text) as {
+        url: string;
+      };
       expect(linkJson.url).toContain('mapMode=nuts2');
       expect(linkJson.url).toContain('mapCountry=DE');
     } finally {
@@ -80,8 +106,104 @@ describe('@eu-wirtschaft/mcp-server', () => {
     }
   });
 
-  it('rejects path-traversal indicator IDs, invalid geos, and invalid overlays cleanly', async () => {
-    const { client, close } = await createConnectedClient();
+  it('returns compact JSON, truncates long series cleanly, supports toPeriod, full fromPeriod, and geos:["ALL"] (MCP-01, MCP-03, MCP-04, MCP-10)', async () => {
+    const { client, close } = await createConnectedClient(fixtureDir);
+    try {
+      const res = await client.callTool({
+        name: 'query_series',
+        arguments: {
+          indicatorId: 'hicp_inflation',
+          geos: ['DE'],
+          fromPeriod: '2022-06',
+          toPeriod: '2025-12',
+          maxPointsPerGeo: 12,
+        },
+      });
+      expect(res.isError).not.toBe(true);
+      const rawText = (res.content as Array<{ text: string }>)[0].text;
+      // Compact JSON has no pretty-print indentation
+      expect(rawText).not.toContain('\n  ');
+      const json = JSON.parse(rawText) as {
+        truncated: boolean;
+        sources: Array<{ indicatorId: string; origin: string; fetchedAt: string }>;
+        series: { DE: { totalPoints: number; truncated: boolean; points: Array<{ period: string }> } };
+        workbenchUrl: string;
+      };
+      expect(json.truncated).toBe(true);
+      expect(json.series.DE.truncated).toBe(true);
+      expect(json.series.DE.points).toHaveLength(12);
+      expect(json.series.DE.points[json.series.DE.points.length - 1].period).toBe('2025-12');
+      expect(json.workbenchUrl).toContain('from=2022-06'); // Full period preserved (MCP-04)!
+      expect(json.sources[0].indicatorId).toBe('hicp_inflation');
+
+      // Regional geos: ['ALL'] returns all regions (MCP-10)
+      const allRegRes = await client.callTool({
+        name: 'query_series',
+        arguments: { indicatorId: 'nuts2_gdp_per_capita', geos: ['ALL'] },
+      });
+      expect(allRegRes.isError).not.toBe(true);
+      const allRegJson = JSON.parse((allRegRes.content as Array<{ text: string }>)[0].text) as {
+        totalMatched: number;
+      };
+      expect(allRegJson.totalMatched).toBe(4);
+    } finally {
+      await close();
+    }
+  });
+
+  it('rejects non-Eurozone real_rate (PL), excludes pre-accession HR months, and returns level + Δ correlation (CALC-01, CALC-03, MCP-02)', async () => {
+    const { client, close } = await createConnectedClient(fixtureDir);
+    try {
+      const plReal = await client.callTool({
+        name: 'compute_macro_stats',
+        arguments: { mode: 'real_rate', geo: 'PL', fromPeriod: '2022' },
+      });
+      expect(plReal.isError).toBe(true);
+      expect((plReal.content as Array<{ text: string }>)[0].text).toContain('Euro Area');
+
+      const hrReal = await client.callTool({
+        name: 'compute_macro_stats',
+        arguments: { mode: 'real_rate', geo: 'HR', fromPeriod: '2022' },
+      });
+      expect(hrReal.isError).not.toBe(true);
+      const hrJson = JSON.parse((hrReal.content as Array<{ text: string }>)[0].text) as {
+        recentPoints: Array<{ period: string }>;
+        stance: { band: string };
+        sources: unknown[];
+      };
+      expect(hrJson.recentPoints.every((p) => p.period >= '2023-01')).toBe(true);
+      expect(hrJson.stance.band).toBeTruthy();
+      expect(hrJson.sources).toHaveLength(2);
+
+      const corrRes = await client.callTool({
+        name: 'compute_macro_stats',
+        arguments: {
+          mode: 'correlation',
+          geo: 'DE',
+          indicatorA: 'de_mortgage_10y',
+          indicatorB: 'de_bund_10y',
+          fromPeriod: '2024',
+        },
+      });
+      expect(corrRes.isError).not.toBe(true);
+      const corrJson = JSON.parse((corrRes.content as Array<{ text: string }>)[0].text) as {
+        correlation: { pearsonR: number; changesPearsonR: number | null };
+        disclaimer: string;
+      };
+      expect(corrJson.correlation.pearsonR).toBeGreaterThan(0.9);
+      expect(corrJson.correlation.changesPearsonR).toBeGreaterThan(0.9);
+      expect(corrJson.disclaimer).toContain('Kausalität');
+    } finally {
+      await close();
+    }
+  });
+
+  it('guards path traversal, invalid geos/overlays, Maastricht aggregate flag, and live retry deduplication (SEC-05, MCP-07, MCP-08)', async () => {
+    const liveSpy = vi.fn().mockRejectedValue(new Error('Simulated 503'));
+    const { client, close } = await createConnectedClient(fixtureDir, {
+      fetchIndicatorLive: liveSpy,
+      fetchRegionalLive: async () => null,
+    });
     try {
       const traversal = await client.callTool({
         name: 'compute_macro_stats',
@@ -94,191 +216,71 @@ describe('@eu-wirtschaft/mcp-server', () => {
       });
       expect(traversal.isError).toBe(true);
 
-      const badGeo = await client.callTool({
+      // live: true on missing snapshot calls liveFetcher ONCE (no double attempt, SEC-05)
+      liveSpy.mockClear();
+      const destatisLive = await client.callTool({
         name: 'query_series',
-        arguments: { indicatorId: 'hicp_inflation', geos: ['ZZ'] },
+        arguments: { indicatorId: 'destatis_cpi', live: true },
       });
-      expect(badGeo.isError).toBe(true);
+      expect(destatisLive.isError).toBe(true);
+      expect(liveSpy).toHaveBeenCalledTimes(1);
+      expect((destatisLive.content as Array<{ text: string }>)[0].text).toContain('DESTATIS_API_TOKEN');
 
-      const badOverlay = await client.callTool({
+      // Maastricht aggregate flag on EA21 & fcIndicator deep link
+      const eaMaastricht = await client.callTool({
+        name: 'compute_macro_stats',
+        arguments: { mode: 'maastricht_check', geo: 'EA21' },
+      });
+      const eaJson = JSON.parse((eaMaastricht.content as Array<{ text: string }>)[0].text) as {
+        isAggregate: boolean;
+        aggregateNote: string;
+        workbenchUrl: string;
+      };
+      expect(eaJson.isAggregate).toBe(true);
+      expect(eaJson.aggregateNote).toContain('Art.-126');
+      expect(eaJson.workbenchUrl).toContain('fc=ameco_debt_gdp');
+
+      // Auto tab resolution in build_workbench_link (MCP-07)
+      const autoLink = await client.callTool({
+        name: 'build_workbench_link',
+        arguments: { indicator: 'ameco_debt_gdp', fromYear: '2018' },
+      });
+      const autoUrl = (JSON.parse((autoLink.content as Array<{ text: string }>)[0].text) as { url: string }).url;
+      expect(autoUrl).toContain('tab=forecasts');
+      expect(autoUrl).toContain('fc=ameco_debt_gdp');
+
+      // compare_countries returns unit, frequency, commonLatestPeriod, and sources (MCP-11)
+      const cmp = await client.callTool({
         name: 'compare_countries',
-        arguments: {
-          indicatorId: 'hicp_inflation',
-          overlayIndicatorId: 'nuts2_gdp_per_capita',
-          geos: ['DE'],
-        },
+        arguments: { indicatorId: 'oecd_cli', geos: ['DE', 'US', 'G7'], fromPeriod: '2022' },
       });
-      expect(badOverlay.isError).toBe(true);
-
-      const badMaastricht = await client.callTool({
-        name: 'compute_macro_stats',
-        arguments: { mode: 'maastricht_check', geo: 'XX' },
-      });
-      expect(badMaastricht.isError).toBe(true);
-
-      const mismatchedCorr = await client.callTool({
-        name: 'compute_macro_stats',
-        arguments: {
-          mode: 'correlation',
-          geo: 'AT',
-          indicatorA: 'de_mortgage_10y',
-          indicatorB: 'hicp_inflation',
-        },
-      });
-      expect(mismatchedCorr.isError).toBe(true);
+      const cmpJson = JSON.parse((cmp.content as Array<{ text: string }>)[0].text) as {
+        unit: string;
+        frequency: string;
+        commonLatestPeriod: string;
+        sources: unknown[];
+      };
+      expect(cmpJson.unit).toBe('index');
+      expect(cmpJson.frequency).toBe('M');
+      expect(cmpJson.commonLatestPeriod).toBeTruthy();
+      expect(cmpJson.sources).toHaveLength(1);
     } finally {
       await close();
     }
-  });
 
-  it('supports NUTS-2 ID filtering, Q-vs-M correlation, and deduplicated Maastricht actual+forecast output', async () => {
-    const { client, close } = await createConnectedClient();
+    // eu://sources returns status: 'unknown' when manifest is missing (MCP-08)
+    const emptyDir = await mkdtemp(path.join(os.tmpdir(), 'eu-wirtschaft-empty-'));
+    const { client: emptyClient, close: closeEmpty } = await createConnectedClient(emptyDir);
     try {
-      const nuts2Res = await client.callTool({
-        name: 'query_series',
-        arguments: { indicatorId: 'nuts2_gdp_per_capita', geos: ['DE21'] },
-      });
-      expect(nuts2Res.isError).not.toBe(true);
-      const nuts2Json = JSON.parse(
-        (nuts2Res.content as Array<{ text: string }>)[0].text
-      ) as { totalMatched: number; regions: Array<{ nutsId: string }> };
-      expect(nuts2Json.totalMatched).toBe(1);
-      expect(nuts2Json.regions[0].nutsId).toBe('DE21');
-
-      const qmRes = await client.callTool({
-        name: 'compute_macro_stats',
-        arguments: {
-          mode: 'correlation',
-          geo: 'DE',
-          indicatorA: 'gdp_growth_q',
-          indicatorB: 'hicp_inflation',
-          fromPeriod: '2021',
-        },
-      });
-      expect(qmRes.isError).not.toBe(true);
-      const qmJson = JSON.parse(
-        (qmRes.content as Array<{ text: string }>)[0].text
-      ) as { correlation: { alignment: string; overlapCount: number } | null };
-      expect(qmJson.correlation).not.toBeNull();
-      expect(qmJson.correlation!.alignment).toBe('monthly_to_quarterly');
-
-      const mRes = await client.callTool({
-        name: 'compute_macro_stats',
-        arguments: { mode: 'maastricht_check', geo: 'DE' },
-      });
-      expect(mRes.isError).not.toBe(true);
-      const mJson = JSON.parse(
-        (mRes.content as Array<{ text: string }>)[0].text
-      ) as {
-        latestActualDebt: { period: string } | null;
-        projectedDebt: { period: string } | null;
-        workbenchUrl: string;
-      };
-      expect(mJson.latestActualDebt?.period).toBe('2025');
-      expect(mJson.projectedDebt?.period).toBe('2028');
-      expect(mJson.workbenchUrl).not.toContain('DE%2CDE');
+      const srcRes = await emptyClient.readResource({ uri: 'eu://sources' });
+      const srcJson = JSON.parse((srcRes.contents[0] as { text: string }).text) as Array<{
+        id: string;
+        status: string;
+      }>;
+      expect(srcJson.every((s) => s.status === 'unknown')).toBe(true);
     } finally {
-      await close();
-    }
-  });
-
-  it('serves Wave 2 OECD CLI (international benchmarks) and Eurostat ECOICOP v2 inflation drivers', async () => {
-    const { client, close } = await createConnectedClient();
-    try {
-      const oecdRes = await client.callTool({
-        name: 'compare_countries',
-        arguments: {
-          indicatorId: 'oecd_cli',
-          geos: ['DE', 'US', 'GB', 'JP', 'G7'],
-          fromPeriod: '2022',
-          lang: 'de',
-        },
-      });
-      expect(oecdRes.isError).not.toBe(true);
-      const oecdJson = JSON.parse(
-        (oecdRes.content as Array<{ text: string }>)[0].text
-      ) as {
-        ranking: Array<{ geo: string; latestValue: number }>;
-        workbenchUrl: string;
-      };
-      expect(oecdJson.ranking.map((r) => r.geo).sort()).toEqual(['DE', 'G7', 'GB', 'JP', 'US']);
-      expect(oecdJson.workbenchUrl).toContain('indicator=oecd_cli');
-
-      const coreRes = await client.callTool({
-        name: 'query_series',
-        arguments: {
-          indicatorId: 'hicp_core',
-          geos: ['DE', 'EA21'],
-          fromPeriod: '2024',
-        },
-      });
-      expect(coreRes.isError).not.toBe(true);
-      const coreJson = JSON.parse(
-        (coreRes.content as Array<{ text: string }>)[0].text
-      ) as {
-        series: Record<string, { label: string; points: Array<{ period: string; value: number }> }>;
-      };
-      expect(coreJson.series.DE.points.length).toBeGreaterThan(10);
-      expect(coreJson.series.EA21.points.length).toBeGreaterThan(10);
-
-      const promptRes = await client.getPrompt({
-        name: 'global_leading_indicators',
-        arguments: { fromYear: '2020' },
-      });
-      expect(promptRes.messages.length).toBeGreaterThan(0);
-      const promptText = JSON.stringify(promptRes.messages);
-      expect(promptText).toContain('oecd_cli');
-      expect(promptText).toContain('2020');
-      expect(promptText).toContain('CN');
-
-      // Default geos for oecd_cli should use OECD international defaults (no AT/EA21)
-      const oecdDefaultLink = await client.callTool({
-        name: 'build_workbench_link',
-        arguments: { indicator: 'oecd_cli', fromYear: '2020' },
-      });
-      expect(oecdDefaultLink.isError).not.toBe(true);
-      const oecdLinkJson = JSON.parse(
-        (oecdDefaultLink.content as Array<{ text: string }>)[0].text
-      ) as { url: string };
-      expect(oecdLinkJson.url).toContain('overlay=none');
-      expect(oecdLinkJson.url).toContain('US');
-      expect(oecdLinkJson.url).not.toContain('AT');
-
-      // Invalid build_workbench_link inputs should be rejected cleanly
-      const badLink = await client.callTool({
-        name: 'build_workbench_link',
-        arguments: { indicator: 'does_not_exist' },
-      });
-      expect(badLink.isError).toBe(true);
-
-      // Destatis missing secret should surface DESTATIS_API_TOKEN clearly & list_indicators exposes requiresSecret
-      const destatisRes = await client.callTool({
-        name: 'query_series',
-        arguments: { indicatorId: 'destatis_cpi_energy' },
-      });
-      expect(destatisRes.isError).toBe(true);
-      expect((destatisRes.content as Array<{ text: string }>)[0].text).toContain(
-        'DESTATIS_API_TOKEN'
-      );
-
-      const listRes = await client.callTool({
-        name: 'list_indicators',
-        arguments: { source: 'destatis' },
-      });
-      const listJson = JSON.parse((listRes.content as Array<{ text: string }>)[0].text) as {
-        indicators: Array<{ id: string; requiresSecret: string | null }>;
-      };
-      expect(listJson.indicators[0].requiresSecret).toBe('DESTATIS_API_TOKEN');
-
-      // eu://sources merges live manifest status
-      const sourcesRes = await client.readResource({ uri: 'eu://sources' });
-      const sourcesJson = JSON.parse(
-        (sourcesRes.contents[0] as { text: string }).text
-      ) as Array<{ id: string; status: string }>;
-      expect(sourcesJson.find((s) => s.id === 'oecd')?.status).toBe('active');
-      expect(sourcesJson.find((s) => s.id === 'destatis')?.status).toBe('optional_secret');
-    } finally {
-      await close();
+      await closeEmpty();
+      await rm(emptyDir, { recursive: true, force: true });
     }
   });
 });

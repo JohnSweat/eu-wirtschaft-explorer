@@ -19,8 +19,8 @@ export const GLOSSARY_ENTRIES: readonly GlossaryEntry[] = [
       en: 'The EU-wide harmonized measure of consumer inflation. It tracks goods and services prices using uniform methodology across member states so countries can be compared fairly.',
     },
     everydayExample: {
-      de: 'Steht der HVPI bei +3,0 %, kostet ein typischer 100-€-Wocheneinkauf inklusive anteiliger Energie- und Dienstleistungskosten im Schnitt 103 € gegenüber dem Vorjahr.',
-      en: 'An HICP reading of +3.0% means a representative €100 basket of goods and services costs €103 compared with one year earlier.',
+      de: 'Steht der HVPI bei +3,0 %, kostet ein typischer 1.000-€-Monats-Warenkorb (Wohnen, Energie, Lebensmittel, Mobilität, Dienstleistungen) im Schnitt 1.030 € gegenüber dem Vorjahr.',
+      en: 'An HICP reading of +3.0% means a representative €1,000 monthly household basket (housing, energy, groceries, transport, services) costs €1,030 compared with one year earlier.',
     },
     relatedIndicators: ['hicp_inflation', 'ecb_dfr'],
   },
@@ -29,14 +29,14 @@ export const GLOSSARY_ENTRIES: readonly GlossaryEntry[] = [
     term: { de: 'Kerninflation (ohne Energie & Lebensmittel)', en: 'Core Inflation (ex. Energy & Food)' },
     shortLabel: { de: 'Kerninflation', en: 'Core Inflation' },
     summary: {
-      de: 'Zeigt den stabileren Grundtrend der Teuerung, indem stark schwankende Energie- und Lebensmittelpreise herausgerechnet werden. Für die EZB ist sie zentral, um vorübergehende Preisschocks von dauerhaftem Lohndruck zu unterscheiden.',
-      en: 'Captures the underlying inflation trend by stripping out volatile energy and food prices. Central banks rely on it to separate temporary price shocks from persistent domestic cost pressures.',
+      de: 'Zeigt den stabileren Grundtrend der Teuerung (Industriegüter ohne Energie + Dienstleistungen), indem schwankungsanfällige Energie- und Lebensmittelpreise herausgerechnet werden. Formales EZB-Ziel bleibt der Gesamt-HVPI von 2,0 %.',
+      en: 'Captures the underlying inflation trend (non-energy industrial goods + services) by stripping out volatile energy and food prices. The ECB’s formal 2.0% target remains headline HICP.',
     },
     everydayExample: {
       de: 'Fällt der Ölpreis stark, sinkt die Gesamtinflation sofort – bleiben aber Mieten, Handwerker und Restaurants teuer, verharrt die Kerninflation hoch.',
       en: 'If oil prices plunge, headline inflation drops quickly—but if rents, dining, and services keep climbing, core inflation stays elevated.',
     },
-    relatedIndicators: ['hicp_core', 'hicp_services', 'hicp_energy', 'hicp_food'],
+    relatedIndicators: ['hicp_core', 'hicp_services', 'hicp_neig', 'hicp_energy', 'hicp_food'],
   },
   {
     id: 'ezb_dfr',
@@ -54,15 +54,15 @@ export const GLOSSARY_ENTRIES: readonly GlossaryEntry[] = [
   },
   {
     id: 'realzins',
-    term: { de: 'Realzins (Leitzins minus Inflation)', en: 'Real Interest Rate (Policy Rate minus Inflation)' },
+    term: { de: 'Ex-post-Realzins (Leitzins minus Inflation)', en: 'Ex-Post Real Interest Rate (Policy Rate minus Inflation)' },
     shortLabel: { de: 'Realzins', en: 'Real Rate' },
     summary: {
-      de: 'Der um die Inflation bereinigte Zins (vereinfacht: EZB-Einlagezins minus aktuelle HVPI-Inflation). Er zeigt, ob Geldpolitik tatsächlich bremsend (positiver Realzins) oder locker (negativer Realzins) wirkt.',
-      en: 'Interest rate adjusted for inflation (approximated as ECB Deposit Rate minus current HICP inflation). It shows whether monetary policy is genuinely restrictive (positive) or accommodative (negative).',
+      de: 'Der um die realisierte HVPI-Inflation bereinigte Ex-post-Leitzins (EZB-Einlagezins minus aktuelle Inflation, gilt nur im Euroraum). Die vereinfachte Einordnung orientiert sich an r* ≈ 0 %; ökonomisch hängt Neutralität vom unbeobachtbaren natürlichen Zins r* ab.',
+      en: 'Inflation-adjusted ex-post policy rate (ECB Deposit Rate minus realized HICP inflation, applicable only inside the Euro Area). Simplified stance labels use r* ≈ 0%; economically, neutrality depends on the unobserved natural rate r*.',
     },
     everydayExample: {
-      de: 'Bei 2,25 % EZB-Zins und 2,5 % Inflation liegt der Realzins bei −0,25 Prozentpunkten: Nominal gibt es Zinsen, aber real schrumpft die Kaufkraft leicht.',
-      en: 'With a 2.25% ECB rate and 2.5% inflation, the real rate is −0.25 percentage points: nominal cash earns interest, yet purchasing power slips slightly.',
+      de: 'Bei 2,00 % EZB-Zins und 2,2 % Inflation liegt der Ex-post-Realzins bei −0,20 Prozentpunkten: Nominal gibt es Zinsen, real verliert Geldmarktguthaben aber leicht an Kaufkraft.',
+      en: 'With a 2.00% ECB rate and 2.2% inflation, the ex-post real rate is −0.20 percentage points: nominal cash earns interest, yet real purchasing power slips slightly.',
     },
     relatedIndicators: ['hicp_inflation', 'ecb_dfr'],
   },
@@ -82,15 +82,15 @@ export const GLOSSARY_ENTRIES: readonly GlossaryEntry[] = [
   },
   {
     id: 'arbeitslosenquote',
-    term: { de: 'Arbeitslosenquote (ILO-Standard)', en: 'Unemployment Rate (ILO Standard)' },
+    term: { de: 'Arbeitslosenquote (ILO / EU-LFS)', en: 'Unemployment Rate (ILO / EU-LFS)' },
     shortLabel: { de: 'Arbeitslosenquote', en: 'Unemployment' },
     summary: {
-      de: 'Anteil der Personen ohne Erwerbstätigkeit, die aktiv suchen und kurzfristig verfügbar sind. Eurostat nutzt die internationale ILO-Befragung – sie liegt in Deutschland meist niedriger als die nationale BA-Quote.',
-      en: 'Share of the labor force without work who are actively looking and available. Eurostat uses the ILO survey standard, which often differs from national administrative registers.',
+      de: 'Anteil der Personen (15–74 Jahre) ohne Erwerbstätigkeit, die aktiv suchen und kurzfristig verfügbar sind. Eurostat nutzt die EU-Arbeitskräfteerhebung (LFS) nach ILO-Standard – sie weicht systematisch von nationalen Registerquoten (z. B. Bundesagentur für Arbeit / SGB III) ab.',
+      en: 'Share of the labor force (ages 15–74) without work who actively seek and are available for employment. Eurostat uses the ILO Labour Force Survey (LFS), which systematically differs from national administrative claimant counts.',
     },
     everydayExample: {
-      de: 'In Deutschland zählt ein Minijobber mit 5 Stunden/Woche nach ILO-Definition als erwerbstätig, weshalb die Eurostat-Quote spürbar unter der nationalen Quote liegt.',
-      en: 'Under ILO rules, someone working even a few paid hours per week counts as employed, making Eurostat rates structurally different from national claimant counts.',
+      de: 'Nach ILO-Definition zählt bereits ab einer bezahlten Stunde pro Woche jemand als erwerbstätig – deshalb liegt die Eurostat-Quote für Deutschland deutlich unter der nationalen BA-Quote.',
+      en: 'Under ILO rules, working even one paid hour per week counts as employed, making Eurostat LFS rates structurally lower than national registry figures.',
     },
     relatedIndicators: ['unemployment_m', 'nuts2_unemployment'],
   },
@@ -127,8 +127,8 @@ export const GLOSSARY_ENTRIES: readonly GlossaryEntry[] = [
     term: { de: 'Maastricht-Schuldengrenze (60 % BIP)', en: 'Maastricht Debt Benchmark (60% GDP)' },
     shortLabel: { de: '60 %-Schuldengrenze', en: '60% Debt Rule' },
     summary: {
-      de: 'Referenzwert aus dem EU-Vertrag von Maastricht: Die gesamte Staatsschuld soll möglichst unter 60 % des jährlichen BIP bleiben – oder glaubwürdig abgebaut werden.',
-      en: 'EU fiscal treaty benchmark stating consolidated public debt should remain below 60% of annual GDP—or follow a credible downward path.',
+      de: 'Referenzwert aus Art. 126 AEUV (Protokoll Nr. 12, ursprünglich Vertrag von Maastricht): Die konsolidierte Staatsschuld eines Mitgliedstaates soll unter 60 % des BIP liegen oder hinreichend rückläufig sein.',
+      en: 'EU fiscal benchmark under Art. 126 TFEU / Maastricht Treaty (Protocol No. 12): general government gross debt of a member state should stay below 60% of GDP or decline at a satisfactory pace.',
     },
     everydayExample: {
       de: 'Ein Land mit 100 % Schuldenquote schuldet insgesamt genau so viel, wie seine gesamte Volkswirtschaft in einem Jahr erwirtschaftet.',
@@ -138,15 +138,15 @@ export const GLOSSARY_ENTRIES: readonly GlossaryEntry[] = [
   },
   {
     id: 'maastricht_defizit',
-    term: { de: 'Maastricht-Defizitgrenze (−3 % BIP)', en: 'Maastricht Deficit Limit (−3% GDP)' },
+    term: { de: 'Maastricht-Defizitgrenze (3 % Defizit / −3 % Saldo)', en: 'Maastricht Deficit Limit (3% Deficit / −3% Balance)' },
     shortLabel: { de: '−3 %-Defizitgrenze', en: '−3% Deficit Rule' },
     summary: {
-      de: 'Obergrenze für die jährliche Neuverschuldung eines EU-Staates im Stabilitäts- und Wachstumspakt. Bei anhaltender Überschreitung greift das EU-Defizitverfahren.',
-      en: 'Annual budget deficit ceiling under the EU Stability and Growth Pact. Persistent breaches can trigger an Excessive Deficit Procedure.',
+      de: 'Obergrenze für die jährliche Neuverschuldung eines EU-Mitgliedstaates nach Art. 126 AEUV (Protokoll Nr. 12) und Stabilitäts- und Wachstumspakt. Liegt das Defizit dauerhaft über 3 % des BIP (Haushaltssaldo unter −3,0 %), kann ein Defizitverfahren (EDP) eingeleitet werden.',
+      en: 'Annual budget deficit ceiling for EU member states under Art. 126 TFEU / Maastricht Treaty (Protocol No. 12) and the Stability and Growth Pact. Deficits persistently above 3% of GDP (balance below −3.0%) can trigger an Excessive Deficit Procedure.',
     },
     everydayExample: {
-      de: 'Bei −3,5 % Haushaltssaldo gibt der Staat pro Jahr 3,5 % der Wirtschaftsleistung mehr aus, als er an Steuern und Abgaben einnimmt.',
-      en: 'A −3.5% fiscal balance means annual public spending exceeds revenues by 3.5% of GDP.',
+      de: 'Bei −3,5 % Haushaltssaldo (= 3,5 % Defizit) gibt der Staat pro Jahr 3,5 % der Wirtschaftsleistung mehr aus, als er an Steuern und Abgaben einnimmt.',
+      en: 'A −3.5% fiscal balance (3.5% deficit) means annual public spending exceeds revenues by 3.5% of GDP.',
     },
     relatedIndicators: ['ameco_fiscal_balance', 'ameco_debt_gdp'],
   },
@@ -173,8 +173,8 @@ export const GLOSSARY_ENTRIES: readonly GlossaryEntry[] = [
       en: 'Annual macroeconomic database maintained by DG ECFIN, seamlessly joining historical series with the European Commission’s Spring and Autumn forecasts.',
     },
     everydayExample: {
-      de: 'In der Workbench sind prognostizierte Jahre ab dem aktuellen Prognosehorizont (z. B. 2027–2028) klar gestrichelt und farblich abgesetzt.',
-      en: 'In the workbench, projected years (e.g. 2027–2028) are visually separated with dashed lines and a shaded forecast band.',
+      de: 'In der Workbench sind prognostizierte Jahre ab dem aktuellen Prognosehorizont (z. B. 2026–2028) klar gestrichelt und farblich abgesetzt.',
+      en: 'In the workbench, projected years (e.g. 2026–2028) are visually separated with dashed lines and a shaded forecast band.',
     },
     relatedIndicators: ['ameco_gdp_growth', 'ameco_unemployment', 'ameco_debt_gdp', 'ameco_fiscal_balance'],
   },
@@ -215,10 +215,10 @@ export const GLOSSARY_ENTRIES: readonly GlossaryEntry[] = [
       en: 'Germany’s Federal Statistical Office database. Its REST API is free of charge but requires a personal API token from a free GENESIS account.',
     },
     everydayExample: {
-      de: 'Hinterlegst du DESTATIS_API_TOKEN als GitHub Secret, ergänzt die Pipeline automatisch feine deutsche Preis-Untergruppen.',
-      en: 'Adding DESTATIS_API_TOKEN as a GitHub repository secret automatically enables granular German price sub-indices in the pipeline.',
+      de: 'Hinterlegst du DESTATIS_API_TOKEN als GitHub Secret, ergänzt die Pipeline automatisch den nationalen deutschen VPI-Gesamtindex (Tabelle 61111-0002).',
+      en: 'Adding DESTATIS_API_TOKEN as a GitHub repository secret automatically enables Germany’s national headline CPI (table 61111-0002) in the pipeline.',
     },
-    relatedIndicators: ['destatis_cpi_energy'],
+    relatedIndicators: ['destatis_cpi'],
   },
 ];
 

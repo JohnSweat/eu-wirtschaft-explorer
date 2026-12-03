@@ -1,8 +1,7 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { RotateCcw } from 'lucide-react';
 import {
   EURO_AREA_CODE,
-  GEO_ENTITIES,
   GEO_PRESETS,
   getGeoEntity,
   getGeoLabel,
@@ -11,7 +10,7 @@ import {
   type Locale,
   type WorkbenchState,
 } from '@eu-wirtschaft/core';
-import { SERIES_COLORS } from '../constants/colors';
+import { GeoChipPicker } from './GeoChipPicker';
 
 interface QueryBuilderBarProps {
   state: WorkbenchState;
@@ -39,9 +38,13 @@ export function QueryBuilderBar({
       : ['AT', 'DE', 'ES', EURO_AREA_CODE]
   );
   const currentIsInternational = state.indicator === 'oecd_cli';
-  if (availableGeos.length > 1 && activeGeos.length > 1 && !currentIsInternational) {
-    lastEuMultiGeosRef.current = activeGeos;
-  }
+
+  // Sync ref strictly inside useEffect (pure render, WEB-13)
+  useEffect(() => {
+    if (availableGeos.length > 1 && activeGeos.length > 1 && !currentIsInternational) {
+      lastEuMultiGeosRef.current = activeGeos;
+    }
+  }, [availableGeos.length, activeGeos, currentIsInternational]);
 
   const timeSeriesIndicators = indicators;
   const overlayCandidates = timeSeriesIndicators.filter(
@@ -49,11 +52,6 @@ export function QueryBuilderBar({
   );
 
   const isSingleGeoIndicator = availableGeos.length === 1;
-  const selectableGeos = GEO_ENTITIES.filter(
-    (g) => availableGeos.length === 0 || availableGeos.includes(g.code)
-  );
-  const addableGeos = selectableGeos.filter((g) => !activeGeos.includes(g.code));
-
   const startYearOptions = BASE_START_YEARS.includes(state.from)
     ? BASE_START_YEARS
     : [...BASE_START_YEARS, state.from].sort();
@@ -121,45 +119,17 @@ export function QueryBuilderBar({
 
         <span className="sentence-word">{lang === 'de' ? 'für' : 'for'}</span>
 
-        <div className="geo-chips-wrap">
-          {activeGeos.map((code, idx) => (
-            <span key={code} className="geo-chip">
-              <span
-                className="geo-chip-dot"
-                style={{ backgroundColor: SERIES_COLORS[idx % SERIES_COLORS.length] }}
-              />
-              <span>
-                {code} · {getGeoLabel(code, lang)}
-              </span>
-              {!isSingleGeoIndicator && activeGeos.length > 1 && (
-                <button
-                  type="button"
-                  aria-label={lang === 'de' ? `${code} entfernen` : `Remove ${code}`}
-                  onClick={() => handleRemoveGeo(code)}
-                >
-                  ×
-                </button>
-              )}
-            </span>
-          ))}
-
-          {!isSingleGeoIndicator && addableGeos.length > 0 && activeGeos.length < 7 && (
-            <select
-              id="builder-add-geo"
-              className="terminal-select"
-              value=""
-              aria-label={lang === 'de' ? 'Land hinzufügen' : 'Add country'}
-              onChange={(e) => handleAddGeo(e.target.value)}
-            >
-              <option value="">{lang === 'de' ? '+ Land / Region' : '+ Add country'}</option>
-              {addableGeos.map((g) => (
-                <option key={g.code} value={g.code}>
-                  {g.code} — {t(g.name, lang)}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
+        <GeoChipPicker
+          activeGeos={activeGeos}
+          availableGeos={availableGeos}
+          lang={lang}
+          selectId="builder-add-geo"
+          selectAriaLabel={{ de: 'Land hinzufügen', en: 'Add country' }}
+          addPlaceholder={{ de: '+ Land / Region', en: '+ Add country' }}
+          disabled={isSingleGeoIndicator}
+          onAdd={handleAddGeo}
+          onRemove={handleRemoveGeo}
+        />
 
         <span className="sentence-word">{lang === 'de' ? 'seit' : 'since'}</span>
 
@@ -259,7 +229,7 @@ export function QueryBuilderBar({
             })
           }
         >
-          <RotateCcw size={12} />
+          <RotateCcw size={12} aria-hidden="true" />
           <span>
             {lang === 'de' ? 'Standard (AT/DE/ES vs. EZB)' : 'Reset (AT/DE/ES vs ECB)'}
           </span>

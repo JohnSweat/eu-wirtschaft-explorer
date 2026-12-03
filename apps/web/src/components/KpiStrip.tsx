@@ -1,11 +1,14 @@
 import {
   EURO_AREA_CODE,
+  classifyRealRate,
   computeRealInterestRateSeries,
   computeSeriesStats,
   formatNumber,
   formatPeriodLabel,
   formatSignedDelta,
   formatUnitValue,
+  selectEuroAreaSeries,
+  type DataPoint,
   type IndicatorDataset,
   type Locale,
   type WorkbenchState,
@@ -29,13 +32,18 @@ interface KpiTile {
   target: Partial<WorkbenchState>;
 }
 
+function formatPeriodWithStatus(pt: DataPoint, lang: Locale): string {
+  const base = formatPeriodLabel(pt.period, lang);
+  if (pt.status === 'e') return `${base} · Flash`;
+  if (pt.status === 'p') return `${base} · ${lang === 'de' ? 'vorl.' : 'prov.'}`;
+  return base;
+}
+
 export function KpiStrip({ datasets, lang, onNavigate }: KpiStripProps) {
   const tiles: KpiTile[] = [];
   const since2019 = lang === 'de' ? 's. 2019' : 'vs 2019';
 
-  const hicp =
-    datasets.hicp_inflation?.series[EURO_AREA_CODE] ??
-    datasets.hicp_inflation?.series.EA20;
+  const hicp = datasets.hicp_inflation?.series[EURO_AREA_CODE];
   const hicpStats = hicp ? computeSeriesStats(hicp, '2021') : null;
   if (hicpStats) {
     const distTarget = hicpStats.latest.value - 2.0;
@@ -44,10 +52,10 @@ export function KpiStrip({ datasets, lang, onNavigate }: KpiStripProps) {
       label: { de: 'Inflation (HVPI)', en: 'Inflation (HICP)' },
       geoTag: EURO_AREA_CODE,
       valueText: formatUnitValue(hicpStats.latest.value, 'pct', lang),
-      periodText: formatPeriodLabel(hicpStats.latest.period, lang),
+      periodText: formatPeriodWithStatus(hicpStats.latest, lang),
       deltaText: `${distTarget >= 0 ? '+' : ''}${formatNumber(distTarget, lang, 1)} ${lang === 'de' ? 'vs. 2 %' : 'vs 2%'}`,
       deltaTone:
-        Math.abs(distTarget) <= 0.4 ? 'positive' : distTarget > 0.4 ? 'negative' : 'neutral',
+        Math.abs(distTarget) <= 0.4 ? 'positive' : 'negative',
       explainLine: {
         de: 'EZB-Ziel liegt bei 2,0 % – Vergleich AT/DE/ES öffnen',
         en: 'ECB target sits at 2.0% — open AT/DE/ES comparison',
@@ -62,8 +70,7 @@ export function KpiStrip({ datasets, lang, onNavigate }: KpiStripProps) {
     });
   }
 
-  const dfr =
-    datasets.ecb_dfr?.series[EURO_AREA_CODE] ?? datasets.ecb_dfr?.series.EA20;
+  const dfr = selectEuroAreaSeries(datasets.ecb_dfr);
   const dfrStats = dfr ? computeSeriesStats(dfr, '2021') : null;
   if (dfrStats) {
     tiles.push({
@@ -71,7 +78,7 @@ export function KpiStrip({ datasets, lang, onNavigate }: KpiStripProps) {
       label: { de: 'EZB-Leitzins (DFR)', en: 'ECB Policy Rate' },
       geoTag: lang === 'de' ? 'EZB' : 'ECB',
       valueText: formatUnitValue(dfrStats.latest.value, 'pct', lang),
-      periodText: formatPeriodLabel(dfrStats.latest.period, lang),
+      periodText: formatPeriodWithStatus(dfrStats.latest, lang),
       deltaText: `${lang === 'de' ? 'Hoch' : 'Peak'} ${formatUnitValue(dfrStats.max.value, 'pct', lang)}`,
       deltaTone: 'neutral',
       explainLine: {
@@ -89,30 +96,26 @@ export function KpiStrip({ datasets, lang, onNavigate }: KpiStripProps) {
   }
 
   if (hicp && dfr) {
-    const realSeries = computeRealInterestRateSeries(dfr, hicp, '2021');
+    const realSeries = computeRealInterestRateSeries(dfr, hicp, '2021', EURO_AREA_CODE);
     const latestReal = realSeries[realSeries.length - 1];
     if (latestReal) {
+      const stance = classifyRealRate(latestReal.realRate, lang);
       tiles.push({
         id: 'kpi-real-rate',
-        label: { de: 'Realzins Eurozone', en: 'Euro Area Real Rate' },
+        label: { de: 'Ex-post-Realzins', en: 'Ex-Post Real Rate' },
         geoTag: lang === 'de' ? 'DFR−HVPI' : 'DFR−HICP',
-        valueText: formatSignedDelta(latestReal.realRate, 'pct', lang).replace(
-          /\u00A0(Pkt\.|pp)$/,
-          '\u00A0%'
-        ),
+        valueText: formatSignedDelta(latestReal.realRate, 'pct', lang, 2),
         periodText: formatPeriodLabel(latestReal.period, lang),
-        deltaText:
-          latestReal.realRate >= 0
-            ? lang === 'de'
-              ? 'Bremsend'
-              : 'Restrictive'
-            : lang === 'de'
-              ? 'Locker'
-              : 'Accommodative',
-        deltaTone: latestReal.realRate >= 0 ? 'positive' : 'neutral',
+        deltaText: stance.shortLabel,
+        deltaTone:
+          stance.tone === 'good'
+            ? 'positive'
+            : stance.tone === 'bad'
+              ? 'negative'
+              : 'neutral',
         explainLine: {
-          de: 'Leitzins minus Inflation: zeigt echte Geldpolitik',
-          en: 'Policy rate minus inflation: true monetary stance',
+          de: 'Leitzins minus Inflation (Euroraum, vs. r* ≈ 0 %)',
+          en: 'Policy rate minus inflation (Euro Area, vs r* ≈ 0%)',
         },
         target: {
           tab: 'compare',
@@ -128,23 +131,26 @@ export function KpiStrip({ datasets, lang, onNavigate }: KpiStripProps) {
   const mortgage = datasets.de_mortgage_10y?.series.DE;
   const mortStats = mortgage ? computeSeriesStats(mortgage, '2019') : null;
   if (mortStats) {
+    const atPeak = Math.abs(mortStats.deltaFromPeak) < 0.05;
     tiles.push({
       id: 'kpi-de-mortgage',
       label: { de: 'Bauzinsen (>10J)', en: 'DE Mortgages (>10Y)' },
       geoTag: 'DE',
       valueText: formatUnitValue(mortStats.latest.value, 'pct', lang),
-      periodText: formatPeriodLabel(mortStats.latest.period, lang),
-      deltaText: `${formatSignedDelta(mortStats.deltaFromPeak, 'pct', lang)} ${lang === 'de' ? 'v. Hoch' : 'off peak'}`,
-      deltaTone: mortStats.deltaFromPeak <= 0 ? 'positive' : 'negative',
+      periodText: formatPeriodWithStatus(mortStats.latest, lang),
+      deltaText: atPeak
+        ? lang === 'de'
+          ? 'Am Hoch s. 2019'
+          : 'At peak s. 2019'
+        : `${formatSignedDelta(mortStats.deltaFromPeak, 'pct', lang)} ${lang === 'de' ? 'v. Hoch' : 'off peak'}`,
+      deltaTone: atPeak ? 'neutral' : mortStats.deltaFromPeak < 0 ? 'positive' : 'negative',
       explainLine: {
         de: 'Bundesbank Neugeschäft – folgen 10J-Bundesanleihen',
         en: 'Bundesbank new business — tracks 10Y Bund yields',
       },
       target: {
         tab: 'germany',
-        indicator: 'de_mortgage_10y',
-        overlay: 'de_bund_10y',
-        geo: ['DE'],
+        deFocus: 'rates',
         from: '2019',
       },
     });
@@ -158,18 +164,16 @@ export function KpiStrip({ datasets, lang, onNavigate }: KpiStripProps) {
       label: { de: '10J-Bundesanleihe', en: '10Y German Bund' },
       geoTag: 'DE',
       valueText: formatUnitValue(bundStats.latest.value, 'pct', lang),
-      periodText: formatPeriodLabel(bundStats.latest.period, lang),
+      periodText: formatPeriodWithStatus(bundStats.latest, lang),
       deltaText: `${formatSignedDelta(bundStats.deltaFromStart, 'pct', lang)} ${since2019}`,
       deltaTone: 'neutral',
       explainLine: {
-        de: 'Europas Referenzzins für langfristige Finanzierung',
-        en: 'Europe’s benchmark long-term risk-free yield',
+        de: 'Monatsmittel (BBSIS) – Referenzzins für langfristige Kredite',
+        en: 'Monthly avg (BBSIS) — benchmark long-term risk-free yield',
       },
       target: {
         tab: 'germany',
-        indicator: 'de_bund_10y',
-        overlay: 'ecb_dfr',
-        geo: ['DE'],
+        deFocus: 'rates',
         from: '2019',
       },
     });
@@ -183,7 +187,7 @@ export function KpiStrip({ datasets, lang, onNavigate }: KpiStripProps) {
       label: { de: 'Arbeitslosigkeit', en: 'Unemployment' },
       geoTag: 'EU-27',
       valueText: formatUnitValue(unempStats.latest.value, 'pct', lang),
-      periodText: formatPeriodLabel(unempStats.latest.period, lang),
+      periodText: formatPeriodWithStatus(unempStats.latest, lang),
       deltaText: `${formatSignedDelta(unempStats.deltaFromStart, 'pct', lang)} ${since2019}`,
       deltaTone: unempStats.deltaFromStart <= 0 ? 'positive' : 'negative',
       explainLine: {

@@ -1,22 +1,37 @@
-import { IndicatorDatasetSchema, type IndicatorDataset } from '@eu-wirtschaft/core';
-import { fetchTextWithRetry, parseBundesbankCsv } from '../fetch-utils.js';
+import {
+  IndicatorDatasetSchema,
+  getIndicator,
+  normalizeToMonthlyPeriod,
+  type IndicatorDataset,
+} from '@eu-wirtschaft/core';
+import {
+  fetchTextWithRetry,
+  parseBundesbankCsv,
+  parseBundesbankDailyToMonthlyAvg,
+  type FetchOptions,
+} from '../fetch-utils.js';
 
 const BBK_BASE = 'https://api.statistiken.bundesbank.de/rest/data';
 
 export async function fetchBundesbankMortgage10y(
-  sinceMonth = '2015-01'
+  sinceMonth = '2015-01',
+  fetchOptions?: FetchOptions
 ): Promise<IndicatorDataset> {
-  const seriesKey = 'BBIM1/M.DE.B.A2C.P.R.A.2250.EUR.N';
-  const url = `${BBK_BASE}/${seriesKey}?startPeriod=${sinceMonth}&format=csv`;
-  const csv = await fetchTextWithRetry(url);
+  const def = getIndicator('de_mortgage_10y')!;
+  const safeSince = normalizeToMonthlyPeriod(sinceMonth);
+  const url = `${BBK_BASE}/${def.datasetCode}?startPeriod=${encodeURIComponent(safeSince)}&format=csv`;
+  const csv = await fetchTextWithRetry(url, fetchOptions);
   const parsed = parseBundesbankCsv(csv);
+  if (parsed.points.length === 0) {
+    throw new Error('Bundesbank de_mortgage_10y returned 0 valid observations');
+  }
 
   return IndicatorDatasetSchema.parse({
     indicatorId: 'de_mortgage_10y',
-    source: 'bundesbank',
-    datasetCode: seriesKey,
-    frequency: 'M',
-    unit: 'pct',
+    source: def.source,
+    datasetCode: def.datasetCode,
+    frequency: def.frequency,
+    unit: def.unit,
     fetchedAt: new Date().toISOString(),
     sourceUpdatedAt: parsed.updatedAt,
     series: {
@@ -25,20 +40,30 @@ export async function fetchBundesbankMortgage10y(
   });
 }
 
+/**
+ * Fetches daily Bundesbank 10Y Bund yields (BBSIS/D) and aggregates trading days into
+ * true monthly averages so values align cleanly with ECB IRS monthly-average sovereign yields
+ * (resolves CALC-09 & DATA-04 where BBSIS/M was month-end only).
+ */
 export async function fetchBundesbankBund10y(
-  sinceMonth = '2015-01'
+  sinceMonth = '2015-01',
+  fetchOptions?: FetchOptions
 ): Promise<IndicatorDataset> {
-  const seriesKey = 'BBSIS/M.I.ZST.ZI.EUR.S1311.B.A604.R10XX.R.A.A._Z._Z.A';
-  const url = `${BBK_BASE}/${seriesKey}?startPeriod=${sinceMonth}&format=csv`;
-  const csv = await fetchTextWithRetry(url);
-  const parsed = parseBundesbankCsv(csv);
+  const def = getIndicator('de_bund_10y')!;
+  const safeSince = normalizeToMonthlyPeriod(sinceMonth);
+  const url = `${BBK_BASE}/${def.datasetCode}?startPeriod=${encodeURIComponent(`${safeSince}-01`)}&format=csv`;
+  const csv = await fetchTextWithRetry(url, fetchOptions);
+  const parsed = parseBundesbankDailyToMonthlyAvg(csv);
+  if (parsed.points.length === 0) {
+    throw new Error('Bundesbank de_bund_10y returned 0 valid observations');
+  }
 
   return IndicatorDatasetSchema.parse({
     indicatorId: 'de_bund_10y',
-    source: 'bundesbank',
-    datasetCode: seriesKey,
-    frequency: 'M',
-    unit: 'pct',
+    source: def.source,
+    datasetCode: def.datasetCode,
+    frequency: def.frequency,
+    unit: def.unit,
     fetchedAt: new Date().toISOString(),
     sourceUpdatedAt: parsed.updatedAt,
     series: {

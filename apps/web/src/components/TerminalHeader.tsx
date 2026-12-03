@@ -49,7 +49,14 @@ export function TerminalHeader({
   useEffect(() => {
     const activeBtn = navInnerRef.current?.querySelector<HTMLButtonElement>('.nav-tab.active');
     if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
-      activeBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+      const reducedMotion =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      activeBtn.scrollIntoView({
+        behavior: reducedMotion ? 'auto' : 'smooth',
+        block: 'nearest',
+        inline: 'center',
+      });
     }
   }, [activeTab]);
 
@@ -69,40 +76,51 @@ export function TerminalHeader({
       }).format(new Date(manifest.generatedAt))
     : '—';
 
+  const hasStaleSource = Boolean(manifest?.sources.some((s) => s.status === 'stale'));
+
   return (
     <header className="terminal-header">
       <div className="header-top">
-        <button
-          id="brand-home-btn"
-          type="button"
-          className="brand-block"
-          onClick={() => onSelectTab('overview')}
-        >
-          <div className="brand-mark" aria-hidden="true">
-            <Compass size={17} strokeWidth={2.2} />
-          </div>
-          <div className="brand-titles">
-            <h1 className="brand-name">
-              {lang === 'de' ? 'EU Wirtschaft Explorer' : 'EU Economy Explorer'}
-            </h1>
-            <span className="brand-sub">
-              {lang === 'de'
-                ? 'OFFENE EU-MAKRO-WORKBENCH · EUROSTAT · EZB · AMECO · BUNDESBANK · OECD'
-                : 'OPEN EU MACRO WORKBENCH · EUROSTAT · ECB · AMECO · BUNDESBANK · OECD'}
+        <h1 className="brand-heading">
+          <button
+            id="brand-home-btn"
+            type="button"
+            className="brand-block"
+            onClick={() => onSelectTab('overview')}
+          >
+            <span className="brand-mark" aria-hidden="true">
+              <Compass size={17} strokeWidth={2.2} />
             </span>
-          </div>
-        </button>
+            <span className="brand-titles">
+              <span className="brand-name">
+                {lang === 'de' ? 'EU Wirtschaft Explorer' : 'EU Economy Explorer'}
+              </span>
+              <span className="brand-sub">
+                {lang === 'de'
+                  ? 'OFFENE EU-MAKRO-WORKBENCH · EUROSTAT · EZB · AMECO · BUNDESBANK · OECD'
+                  : 'OPEN EU MACRO WORKBENCH · EUROSTAT · ECB · AMECO · BUNDESBANK · OECD'}
+              </span>
+            </span>
+          </button>
+        </h1>
 
         <div className="header-actions">
           <div
             className="status-chip"
             title={
-              lang === 'de'
-                ? 'Automatisch aktualisierte JSON-Snapshots via GitHub Actions'
-                : 'Automatically refreshed JSON snapshots via GitHub Actions'
+              hasStaleSource
+                ? lang === 'de'
+                  ? 'Mindestens eine Quelle nutzt den vorherigen Snapshot wegen eines Upstream-Fehlers.'
+                  : 'At least one source retained its previous snapshot due to an upstream error.'
+                : lang === 'de'
+                  ? 'Automatisch aktualisierte JSON-Snapshots via GitHub Actions'
+                  : 'Automatically refreshed JSON snapshots via GitHub Actions'
             }
           >
-            <span className="status-dot" />
+            <span
+              className={`status-dot${hasStaleSource ? ' stale' : ''}`}
+              aria-hidden="true"
+            />
             <span>
               {lang === 'de' ? `Stand ${formattedDate}` : `Updated ${formattedDate}`}
             </span>
@@ -114,7 +132,7 @@ export function TerminalHeader({
             className="btn"
             onClick={handleCopy}
           >
-            {copied ? <Check size={14} /> : <Link2 size={14} />}
+            {copied ? <Check size={14} aria-hidden="true" /> : <Link2 size={14} aria-hidden="true" />}
             <span>
               {copied
                 ? lang === 'de'
@@ -132,15 +150,20 @@ export function TerminalHeader({
             className="btn"
             onClick={onOpenGlossary}
           >
-            <BookOpen size={14} />
+            <BookOpen size={14} aria-hidden="true" />
             <span>{lang === 'de' ? 'Glossar & Hilfe' : 'Glossary & Guide'}</span>
           </button>
 
-          <div className="lang-toggle" role="group" aria-label="Language">
+          <div
+            className="lang-toggle"
+            role="group"
+            aria-label={lang === 'de' ? 'Sprache wählen' : 'Select language'}
+          >
             <button
               id="lang-de-btn"
               type="button"
               className={lang === 'de' ? 'active' : ''}
+              aria-pressed={lang === 'de'}
               onClick={() => onToggleLang('de')}
             >
               DE
@@ -149,6 +172,7 @@ export function TerminalHeader({
               id="lang-en-btn"
               type="button"
               className={lang === 'en' ? 'active' : ''}
+              aria-pressed={lang === 'en'}
               onClick={() => onToggleLang('en')}
             >
               EN
@@ -157,19 +181,24 @@ export function TerminalHeader({
         </div>
       </div>
 
-      <nav className="nav-strip" aria-label="Workbench Views">
+      <nav
+        className="nav-strip"
+        aria-label={lang === 'de' ? 'Workbench-Ansichten' : 'Workbench Views'}
+      >
         <div ref={navInnerRef} className="nav-inner">
           {TABS.map((tab) => {
             const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 id={`nav-tab-${tab.id}`}
                 type="button"
-                className={`nav-tab ${activeTab === tab.id ? 'active' : ''}`}
+                className={`nav-tab ${isActive ? 'active' : ''}`}
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => onSelectTab(tab.id)}
               >
-                <Icon size={14} />
+                <Icon size={14} aria-hidden="true" />
                 <span>{lang === 'de' ? tab.label.de : tab.label.en}</span>
               </button>
             );
