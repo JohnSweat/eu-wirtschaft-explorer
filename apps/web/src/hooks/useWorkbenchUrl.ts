@@ -38,14 +38,17 @@ export function useWorkbenchUrl() {
       const next: WorkbenchState = { ...prev, ...patch };
       const currentBase = `${window.location.origin}${window.location.pathname}`;
       const nextUrl = buildWorkbenchUrl(next, currentBase);
-      // Push history entry when switching tabs or map modes so browser Back/Forward works naturally
+      const isTabChange = patch.tab !== undefined && patch.tab !== prev.tab;
       const isNavTransition =
-        (patch.tab !== undefined && patch.tab !== prev.tab) ||
+        isTabChange ||
         (patch.mapMode !== undefined && patch.mapMode !== prev.mapMode);
       if (isNavTransition) {
         window.history.pushState(null, '', nextUrl);
       } else {
         window.history.replaceState(null, '', nextUrl);
+      }
+      if (isTabChange) {
+        window.scrollTo({ top: 0, behavior: 'auto' });
       }
       syncDocumentMeta(next.lang);
       return next;

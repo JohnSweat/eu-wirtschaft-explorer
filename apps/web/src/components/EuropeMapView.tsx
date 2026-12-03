@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as echarts from 'echarts';
 import {
   EU27_COUNTRY_CODES,
+  EU27_MAP_INDICATOR_IDS,
   EURO_AREA_CODE,
+  NUTS2_MAP_INDICATOR_IDS,
   formatPeriodLabel,
   formatUnitValue,
   getGeoLabel,
@@ -24,15 +26,8 @@ interface EuropeMapViewProps {
   onOpenGlossaryTerm: (termId: string) => void;
 }
 
-const EU27_MAP_INDICATORS = [
-  'hicp_inflation',
-  'gdp_growth_q',
-  'unemployment_m',
-  'gov_bond_10y',
-  'ameco_debt_gdp',
-];
-
-const NUTS2_MAP_INDICATORS = ['nuts2_gdp_per_capita', 'nuts2_unemployment'];
+const EU27_MAP_INDICATORS: readonly string[] = EU27_MAP_INDICATOR_IDS;
+const NUTS2_MAP_INDICATORS: readonly string[] = NUTS2_MAP_INDICATOR_IDS;
 
 const COUNTRY_FILTERS = [
   { code: 'ALL', label: { de: 'Alle EU-27 Regionen', en: 'All EU-27 Regions' } },
@@ -271,7 +266,7 @@ export function EuropeMapView({
       : null;
 
   const rankingHeader = isNuts2
-    ? rows.length <= 25
+    ? rows.length <= 25 || countryFilter !== 'ALL'
       ? lang === 'de'
         ? `Rangliste (Alle ${rows.length} Regionen)`
         : `Ranking (All ${rows.length} Regions)`
@@ -454,7 +449,7 @@ export function EuropeMapView({
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.slice(0, isNuts2 ? 25 : 27).map((r, idx) => (
+                  {(isNuts2 && countryFilter === 'ALL' ? rows.slice(0, 25) : rows).map((r, idx) => (
                     <tr
                       key={r.code}
                       className="clickable"
@@ -519,7 +514,7 @@ export function EuropeMapView({
           <ExplainerPanel
             indicator={indicator}
             dataset={countryDs}
-            geos={rows.slice(0, 6).map((r) => r.code)}
+            geos={rows.map((r) => r.code)}
             fromPeriod="2021"
             lang={lang}
             onOpenGlossaryTerm={onOpenGlossaryTerm}

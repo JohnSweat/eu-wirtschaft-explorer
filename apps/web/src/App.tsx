@@ -31,7 +31,7 @@ export function App() {
       if (!id) return;
       const def = INDICATOR_MAP.get(id);
       if (!def || def.isRegional) return;
-      if (def.wave !== 1 && !manifest?.datasets[id]) return;
+      if (def.requiresSecret && !manifest?.datasets[id]) return;
       if (manifest && !manifest.datasets[id]) return;
       base.add(id);
     };
@@ -47,10 +47,16 @@ export function App() {
       addIfValidTimeseries('ameco_unemployment');
       addIfValidTimeseries('ameco_debt_gdp');
       addIfValidTimeseries('ameco_fiscal_balance');
+      addIfValidTimeseries('oecd_cli');
     }
     if (state.tab === 'germany') {
       addIfValidTimeseries('gov_bond_10y');
       addIfValidTimeseries('eur_usd');
+      addIfValidTimeseries('hicp_core');
+      addIfValidTimeseries('hicp_energy');
+      addIfValidTimeseries('hicp_food');
+      addIfValidTimeseries('hicp_services');
+      addIfValidTimeseries('destatis_cpi_energy');
     }
     return Array.from(base);
   }, [state.tab, state.indicator, state.overlay, state.mapMode, state.mapIndicator, manifest]);
@@ -79,7 +85,17 @@ export function App() {
         activeTab={state.tab}
         lang={state.lang}
         manifest={manifest}
-        onSelectTab={(tab) => updateState({ tab })}
+        onSelectTab={(tab) => {
+          if (
+            tab === 'germany' &&
+            state.tab !== 'germany' &&
+            ['hicp_core', 'hicp_energy', 'hicp_food', 'hicp_services'].includes(state.indicator)
+          ) {
+            updateState({ tab, indicator: 'de_mortgage_10y' });
+          } else {
+            updateState({ tab });
+          }
+        }}
         onToggleLang={(lang) => updateState({ lang })}
         onOpenGlossary={() => {
           setGlossaryHighlight(null);
@@ -133,6 +149,7 @@ export function App() {
           <ForecastsTab
             state={state}
             datasets={datasets}
+            manifest={manifest}
             lang={state.lang}
             onChange={updateState}
             onOpenGlossaryTerm={handleOpenGlossaryTerm}
@@ -143,6 +160,7 @@ export function App() {
           <GermanyMarketsTab
             state={state}
             datasets={datasets}
+            manifest={manifest}
             lang={state.lang}
             onNavigate={updateState}
             onOpenGlossaryTerm={handleOpenGlossaryTerm}
@@ -154,8 +172,8 @@ export function App() {
         <div className="footer-inner">
           <span>
             {state.lang === 'de'
-              ? 'Datenquellen: Eurostat, Europäische Zentralbank (EZB), AMECO (EU-Kommission), Deutsche Bundesbank, EU Vocabularies / GISCO.'
-              : 'Data sources: Eurostat, European Central Bank (ECB), AMECO (European Commission), Deutsche Bundesbank, EU Vocabularies / GISCO.'}
+              ? 'Datenquellen: Eurostat, Europäische Zentralbank (EZB), AMECO (EU-Kommission), Deutsche Bundesbank, OECD, EU Vocabularies / GISCO (optional: Destatis GENESIS).'
+              : 'Data sources: Eurostat, European Central Bank (ECB), AMECO (European Commission), Deutsche Bundesbank, OECD, EU Vocabularies / GISCO (optional: Destatis GENESIS).'}
           </span>
           <span className="mono">
             <a

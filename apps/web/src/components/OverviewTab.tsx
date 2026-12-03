@@ -171,7 +171,13 @@ export function OverviewTab({
                     <tr key={src.id}>
                       <td>
                         <a href={src.docsUrl} target="_blank" rel="noreferrer">
-                          <strong>{src.shortName}</strong>
+                          <strong>
+                            {src.id === 'ecb'
+                              ? lang === 'de'
+                                ? 'EZB'
+                                : 'ECB'
+                              : src.shortName}
+                          </strong>
                         </a>
                       </td>
                       <td className="mono">W{src.wave}</td>
@@ -226,12 +232,12 @@ export function OverviewTab({
             </p>
             <div className="explainer-section">
               <h3 className="explainer-heading">
-                {lang === 'de' ? 'Enthaltene MCP-Tools & Prompts' : 'Included MCP Tools & Prompts'}
+                {lang === 'de' ? 'Enthaltene MCP-Tools & 4 Prompts' : 'Included MCP Tools & 4 Prompts'}
               </h3>
               <p className="explainer-text mono" style={{ fontSize: '11.5px' }}>
                 {lang === 'de'
-                  ? 'list_indicators · query_series (Snapshot + Live) · compare_countries · compute_macro_stats (Realzins, Korrelation, Maastricht) · build_workbench_link'
-                  : 'list_indicators · query_series (snapshot + live) · compare_countries · compute_macro_stats (real rate, correlation, Maastricht) · build_workbench_link'}
+                  ? 'Tools: list_indicators · query_series (Snapshot + Live inkl. OECD CLI & Warenkorb) · compare_countries · compute_macro_stats · build_workbench_link — Prompts: inflation_rate_check · country_macro_briefing · de_mortgage_vs_ecb · global_leading_indicators'
+                  : 'Tools: list_indicators · query_series (snapshot + live incl. OECD CLI & basket drivers) · compare_countries · compute_macro_stats · build_workbench_link — Prompts: inflation_rate_check · country_macro_briefing · de_mortgage_vs_ecb · global_leading_indicators'}
               </p>
             </div>
             <pre className="mcp-snippet">

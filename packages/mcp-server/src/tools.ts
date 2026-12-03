@@ -2,9 +2,11 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
   DATA_SOURCES,
+  EU27_MAP_INDICATOR_IDS,
   EURO_AREA_CODE,
   GLOSSARY_ENTRIES,
   INDICATOR_CATALOG,
+  NUTS2_MAP_INDICATOR_IDS,
   buildWorkbenchUrl,
   computePearsonCorrelation,
   computeRealInterestRateSeries,
@@ -15,12 +17,24 @@ import {
   getIndicator,
   normalizeGeoCode,
   t,
+  type IndicatorDefinition,
   type Locale,
 } from '@eu-wirtschaft/core';
 import type { HybridDataStore } from './data-store.js';
 
+const VALID_EU27_MAP_SET = new Set<string>(EU27_MAP_INDICATOR_IDS);
+const VALID_NUTS2_MAP_SET = new Set<string>(NUTS2_MAP_INDICATOR_IDS);
+const VALID_PERIOD_RE = /^\d{4}(-(0[1-9]|1[0-2])|-Q[1-4])?$/;
+
 function dedupe(items: readonly string[]): string[] {
   return Array.from(new Set(items));
+}
+
+function formatDatasetUnavailable(def: IndicatorDefinition): string {
+  if (def.requiresSecret) {
+    return `Dataset "${def.id}" requires the optional free API secret ${def.requiresSecret} (not configured in this environment or snapshot). Set ${def.requiresSecret} and run "pnpm pipeline:fetch", or query key-free live alternatives such as hicp_inflation, hicp_core, hicp_energy, hicp_food, or hicp_services.`;
+  }
+  return `Dataset "${def.id}" could not be loaded (Wave ${def.wave}, source: ${def.source}).`;
 }
 
 export function registerEuWirtschaftCapabilities(
@@ -33,7 +47,7 @@ export function registerEuWirtschaftCapabilities(
 
   server.tool(
     'list_indicators',
-    'List available EU economic indicators across Eurostat, ECB, AMECO, Bundesbank, OECD, and Destatis with official dataset codes and plain-language explanations.',
+    'List available EU and OECD economic indicators across Eurostat, ECB, AMECO, Bundesbank, OECD, and Destatis with official dataset codes, optional secret requirements, and plain-language explanations.',
     {
       category: z
         .enum(['prices_rates', 'growth_labor', 'forecasts_fiscal', 'markets_germany', 'regions'])
@@ -43,7 +57,10 @@ export function registerEuWirtschaftCapabilities(
         .enum(['eurostat', 'ecb', 'ameco', 'bundesbank', 'eu_vocabularies', 'oecd', 'destatis'])
         .optional()
         .describe('Optional data source filter'),
-      wave: z.union([z.literal(1), z.literal(2)]).optional().describe('Wave 1 (active) or Wave 2'),
+      wave: z
+        .union([z.literal(1), z.literal(2)])
+        .optional()
+        .describe('Wave 1 or Wave 2 (both active; Destatis optional via DESTATIS_API_TOKEN)'),
       lang: z.enum(['de', 'en']).default('de'),
     },
     async ({ category, source, wave, lang }) => {
@@ -64,6 +81,7 @@ export function registerEuWirtschaftCapabilities(
         datasetCode: ind.datasetCode,
         isRegional: ind.isRegional,
         isForecastCapable: ind.isForecastCapable,
+        requiresSecret: ind.requiresSecret ?? null,
         explanation: t(ind.shortExplanation, locale),
         defaultGeo: ind.defaultGeo,
       }));
@@ -81,18 +99,18 @@ export function registerEuWirtschaftCapabilities(
 
   server.tool(
     'query_series',
-    'Query EU economic time-series or NUTS-2 regional observations for an indicator and countries/regions (reads fast local JSON snapshots by default, with optional live API refresh from Eurostat/ECB/Bundesbank/AMECO).',
+    'Query EU & OECD economic time-series or NUTS-2 regional observations for an indicator and countries/regions (reads fast local JSON snapshots by default, with optional live API refresh from Eurostat/ECB/Bundesbank/AMECO/OECD).',
     {
       indicatorId: z
         .string()
-        .describe('Indicator ID from list_indicators, e.g. hicp_inflation, ecb_dfr, de_mortgage_10y, ameco_gdp_growth, nuts2_gdp_per_capita'),
+        .describe('Indicator ID from list_indicators, e.g. hicp_inflation, hicp_core, oecd_cli, ecb_dfr, de_mortgage_10y, ameco_gdp_growth, nuts2_gdp_per_capita'),
       geos: z
         .array(z.string())
-        .default(['AT', 'DE', 'ES', EURO_AREA_CODE])
-        .describe('ISO-2 country codes, Euro Area aggregate (EA21/EA20, EU27), or NUTS-2 region codes (e.g. DE21)'),
+        .optional()
+        .describe('ISO-2 country codes, aggregates (EA21, EU27, G4E, G7), international OECD codes (US, GB, JP, CN), or NUTS-2 region codes (e.g. DE21). Defaults to indicator defaultGeo.'),
       fromPeriod: z.string().default('2021').describe('Start year or period, e.g. 2021, 2021-01, or 2021-Q1'),
       limit: z.number().int().min(1).max(300).default(50).describe('Max regions to return for regional NUTS-2 queries'),
-      live: z.boolean().default(false).describe('Force live fetch directly from the official EU API instead of snapshot'),
+      live: z.boolean().default(false).describe('Force live fetch directly from the official API instead of snapshot'),
       lang: z.enum(['de', 'en']).default('de'),
     },
     async ({ indicatorId, geos, fromPeriod, limit, live, lang }) => {
@@ -104,14 +122,15 @@ export function registerEuWirtschaftCapabilities(
         };
       }
 
-      const normalizedGeos = dedupe(geos.map(normalizeGeoCode).filter(Boolean));
+      const requestedGeos = geos && geos.length > 0 ? geos : [...def.defaultGeo];
+      const normalizedGeos = dedupe(requestedGeos.map(normalizeGeoCode).filter(Boolean));
 
       if (def.isRegional) {
         const reg = await store.getRegional(indicatorId, { live });
         if (!reg) {
           return {
             isError: true,
-            content: [{ type: 'text', text: `Regional dataset "${indicatorId}" unavailable.` }],
+            content: [{ type: 'text', text: formatDatasetUnavailable(def) }],
           };
         }
         const filterSet = new Set(normalizedGeos);
@@ -182,7 +201,7 @@ export function registerEuWirtschaftCapabilities(
       if (!loaded) {
         return {
           isError: true,
-          content: [{ type: 'text', text: `Dataset "${indicatorId}" could not be loaded (Wave ${def.wave}).` }],
+          content: [{ type: 'text', text: formatDatasetUnavailable(def) }],
         };
       }
 
@@ -263,14 +282,17 @@ export function registerEuWirtschaftCapabilities(
 
   server.tool(
     'compare_countries',
-    'Rank and compare EU countries on an indicator with peak/trough stats, deterministic plain-language takeaways, optional overlay comparison, and a clickable Workbench deep-link.',
+    'Rank and compare EU or OECD economies on an indicator with peak/trough stats, deterministic plain-language takeaways, optional overlay comparison, and a clickable Workbench deep-link.',
     {
       indicatorId: z.string().default('hicp_inflation'),
       overlayIndicatorId: z
         .string()
         .optional()
         .describe('Optional second time-series indicator to compare against, e.g. ecb_dfr or de_bund_10y'),
-      geos: z.array(z.string()).default(['AT', 'DE', 'ES', EURO_AREA_CODE]),
+      geos: z
+        .array(z.string())
+        .optional()
+        .describe('Country/region codes to compare. Defaults to the indicator defaultGeo (e.g. EU countries or OECD global benchmarks).'),
       fromPeriod: z.string().default('2021'),
       live: z.boolean().default(false),
       lang: z.enum(['de', 'en']).default('de'),
@@ -301,7 +323,8 @@ export function registerEuWirtschaftCapabilities(
         overlayDef = candidate;
       }
 
-      const normalizedGeos = dedupe(geos.map(normalizeGeoCode).filter(Boolean));
+      const requestedGeos = geos && geos.length > 0 ? geos : [...def.defaultGeo];
+      const normalizedGeos = dedupe(requestedGeos.map(normalizeGeoCode).filter(Boolean));
       const loaded = await store.getTimeSeries(indicatorId, {
         live,
         geos: normalizedGeos,
@@ -310,7 +333,7 @@ export function registerEuWirtschaftCapabilities(
       if (!loaded) {
         return {
           isError: true,
-          content: [{ type: 'text', text: `Could not load dataset for "${indicatorId}".` }],
+          content: [{ type: 'text', text: formatDatasetUnavailable(def) }],
         };
       }
 
@@ -514,9 +537,10 @@ export function registerEuWirtschaftCapabilities(
           store.getTimeSeries(defB.id),
         ]);
         if (!a || !b) {
+          const msg = !a ? formatDatasetUnavailable(defA) : formatDatasetUnavailable(defB);
           return {
             isError: true,
-            content: [{ type: 'text', text: 'Failed to load one or both indicator datasets.' }],
+            content: [{ type: 'text', text: msg }],
           };
         }
 
@@ -684,23 +708,95 @@ export function registerEuWirtschaftCapabilities(
     {
       tab: z.enum(['overview', 'compare', 'map', 'forecasts', 'germany']).default('compare'),
       indicator: z.string().default('hicp_inflation'),
-      overlay: z.string().nullable().default('ecb_dfr'),
-      geos: z.array(z.string()).default(['AT', 'DE', 'ES', EURO_AREA_CODE]),
+      overlay: z.string().nullable().optional(),
+      geos: z.array(z.string()).optional(),
       fromYear: z.string().default('2021'),
       mapMode: z.enum(['eu27', 'nuts2']).default('eu27'),
-      mapIndicator: z.string().default('hicp_inflation'),
+      mapIndicator: z.string().optional(),
       mapCountry: z.string().default('ALL'),
       lang: z.enum(['de', 'en']).default('de'),
     },
     async ({ tab, indicator, overlay, geos, fromYear, mapMode, mapIndicator, mapCountry, lang }) => {
+      if (!VALID_PERIOD_RE.test(fromYear)) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: `Invalid fromYear "${fromYear}". Expected YYYY, YYYY-MM, or YYYY-Q1..Q4.`,
+            },
+          ],
+        };
+      }
+
+      const def = getIndicator(indicator);
+      if (!def || def.isRegional) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: `Invalid indicator "${indicator}". Must be a non-regional time-series indicator from list_indicators.`,
+            },
+          ],
+        };
+      }
+
+      let resolvedOverlay: string | null =
+        overlay !== undefined
+          ? overlay
+          : indicator === 'hicp_inflation'
+            ? 'ecb_dfr'
+            : null;
+      if (resolvedOverlay !== null) {
+        const ovDef = getIndicator(resolvedOverlay);
+        if (!ovDef || ovDef.isRegional) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: `Invalid overlay "${resolvedOverlay}". Must be null or a non-regional time-series indicator.`,
+              },
+            ],
+          };
+        }
+        if (resolvedOverlay === indicator) {
+          resolvedOverlay = null;
+        }
+      }
+
+      const resolvedMapIndicator =
+        mapIndicator ?? (mapMode === 'nuts2' ? 'nuts2_gdp_per_capita' : 'hicp_inflation');
+      if (
+        tab === 'map' &&
+        ((mapMode === 'nuts2' && !VALID_NUTS2_MAP_SET.has(resolvedMapIndicator)) ||
+          (mapMode === 'eu27' && !VALID_EU27_MAP_SET.has(resolvedMapIndicator)))
+      ) {
+        const allowed =
+          mapMode === 'nuts2'
+            ? Array.from(VALID_NUTS2_MAP_SET)
+            : Array.from(VALID_EU27_MAP_SET);
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: `Invalid mapIndicator "${resolvedMapIndicator}" for mapMode "${mapMode}". Allowed: ${allowed.join(', ')}.`,
+            },
+          ],
+        };
+      }
+
+      const resolvedGeos = geos && geos.length > 0 ? geos : [...def.defaultGeo];
       const url = buildWorkbenchUrl({
         tab,
         indicator,
-        overlay,
-        geo: dedupe(geos.map(normalizeGeoCode).filter(Boolean)),
+        overlay: resolvedOverlay,
+        geo: dedupe(resolvedGeos.map(normalizeGeoCode).filter(Boolean)),
         from: fromYear,
         mapMode,
-        mapIndicator,
+        mapIndicator: resolvedMapIndicator,
         mapCountry,
         lang,
       });
@@ -742,18 +838,32 @@ export function registerEuWirtschaftCapabilities(
     'eu-sources',
     'eu://sources',
     {
-      description: 'Metadata for all 7 EU Open Data sources (Eurostat, ECB, AMECO, Bundesbank, EU Vocabularies, OECD, Destatis).',
+      description: 'Metadata and live snapshot status for all 7 EU & OECD Open Data sources (Eurostat, ECB, AMECO, Bundesbank, EU Vocabularies, OECD, Destatis).',
       mimeType: 'application/json',
     },
-    async (uri) => ({
-      contents: [
-        {
-          uri: uri.href,
-          mimeType: 'application/json',
-          text: JSON.stringify(DATA_SOURCES, null, 2),
-        },
-      ],
-    })
+    async (uri) => {
+      const manifest = await store.loadManifest();
+      const statusMap = new Map(manifest?.sources.map((s) => [s.source, s]) ?? []);
+      const enriched = DATA_SOURCES.map((src) => {
+        const live = statusMap.get(src.id);
+        return {
+          ...src,
+          status: live?.status ?? (src.wave === 1 ? 'active' : 'planned'),
+          indicatorCount: live?.indicatorCount ?? 0,
+          ...(live?.lastFetchedAt ? { lastFetchedAt: live.lastFetchedAt } : {}),
+          ...(live?.note ? { note: live.note } : {}),
+        };
+      });
+      return {
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: 'application/json',
+            text: JSON.stringify(enriched, null, 2),
+          },
+        ],
+      };
+    }
   );
 
   server.resource(
@@ -833,6 +943,25 @@ export function registerEuWirtschaftCapabilities(
           content: {
             type: 'text',
             text: `Untersuche für Deutschland seit ${fromYear}, wie stark deutsche Bauzinsen (de_mortgage_10y) mit der 10-Jahres-Bundesanleihe (de_bund_10y) im Vergleich zum EZB-Leitzins (ecb_dfr) zusammenhängen. Berechne beide Korrelationen via compute_macro_stats (mode: "correlation"), erkläre den Unterschied laienverständlich und erzeuge den passenden Workbench-Link (tab: "germany", fromYear: "${fromYear}").`,
+          },
+        },
+      ],
+    })
+  );
+
+  server.prompt(
+    'global_leading_indicators',
+    'Compare OECD Composite Leading Indicators (CLI) for Major 4 European economies against US, UK, Japan, China, and G7.',
+    {
+      fromYear: z.string().default('2019').describe('Start year'),
+    },
+    ({ fromYear }) => ({
+      messages: [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text: `Vergleiche den OECD-Konjunkturfrühindikator (oecd_cli) seit ${fromYear} für DE, FR, IT, ES, US, GB, JP, CN und G7 via compare_countries. Erkläre verständlich, welche Regionen über der Trendlinie von 100 liegen und wohin die Konjunktur dreht, und liefere einen klickbaren Workbench-Link (indicator: "oecd_cli").`,
           },
         },
       ],

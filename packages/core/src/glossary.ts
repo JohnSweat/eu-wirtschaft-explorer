@@ -25,6 +25,20 @@ export const GLOSSARY_ENTRIES: readonly GlossaryEntry[] = [
     relatedIndicators: ['hicp_inflation', 'ecb_dfr'],
   },
   {
+    id: 'kerninflation',
+    term: { de: 'Kerninflation (ohne Energie & Lebensmittel)', en: 'Core Inflation (ex. Energy & Food)' },
+    shortLabel: { de: 'Kerninflation', en: 'Core Inflation' },
+    summary: {
+      de: 'Zeigt den stabileren Grundtrend der Teuerung, indem stark schwankende Energie- und Lebensmittelpreise herausgerechnet werden. Für die EZB ist sie zentral, um vorübergehende Preisschocks von dauerhaftem Lohndruck zu unterscheiden.',
+      en: 'Captures the underlying inflation trend by stripping out volatile energy and food prices. Central banks rely on it to separate temporary price shocks from persistent domestic cost pressures.',
+    },
+    everydayExample: {
+      de: 'Fällt der Ölpreis stark, sinkt die Gesamtinflation sofort – bleiben aber Mieten, Handwerker und Restaurants teuer, verharrt die Kerninflation hoch.',
+      en: 'If oil prices plunge, headline inflation drops quickly—but if rents, dining, and services keep climbing, core inflation stays elevated.',
+    },
+    relatedIndicators: ['hicp_core', 'hicp_services', 'hicp_energy', 'hicp_food'],
+  },
+  {
     id: 'ezb_dfr',
     term: { de: 'EZB-Leitzins (Einlagefazilität / DFR)', en: 'ECB Policy Rate (Deposit Facility / DFR)' },
     shortLabel: { de: 'EZB-Leitzins', en: 'ECB Deposit Rate' },

@@ -1,9 +1,10 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_GITHUB_PAGES_URL,
   DataManifestSchema,
+  IndicatorDatasetSchema,
   type DataManifest,
   type IndicatorDataset,
   type RegionalDataset,
@@ -12,6 +13,10 @@ import {
 import {
   fetchEurostatGdpQuarterly,
   fetchEurostatHicp,
+  fetchEurostatHicpCore,
+  fetchEurostatHicpEnergy,
+  fetchEurostatHicpFood,
+  fetchEurostatHicpServices,
   fetchEurostatNuts2GdpPerCapita,
   fetchEurostatNuts2Unemployment,
   fetchEurostatUnemployment,
@@ -46,6 +51,15 @@ const DEFAULT_OUT_DIR = path.join(REPO_ROOT, 'apps/web/public/data');
 async function writeJson(filePath: string, data: unknown): Promise<void> {
   await mkdir(path.dirname(filePath), { recursive: true });
   await writeFile(filePath, JSON.stringify(data), 'utf-8');
+}
+
+async function readExistingTimeseries(filePath: string): Promise<IndicatorDataset | null> {
+  try {
+    const raw = await readFile(filePath, 'utf-8');
+    return IndicatorDatasetSchema.parse(JSON.parse(raw));
+  } catch {
+    return null;
+  }
 }
 
 function summarizeTimeseries(ds: IndicatorDataset, relFile: string) {
@@ -84,11 +98,14 @@ function summarizeRegional(ds: RegionalDataset, relFile: string) {
 
 async function runPipeline(): Promise<void> {
   const args = process.argv.slice(2);
-  const includeWave2 = args.includes('--include-wave2');
+  const skipOecd = args.includes('--skip-oecd');
   const outArgIdx = args.indexOf('--out');
-  const outDir = outArgIdx >= 0 && args[outArgIdx + 1] ? path.resolve(args[outArgIdx + 1]) : DEFAULT_OUT_DIR;
+  const outDir =
+    outArgIdx >= 0 && args[outArgIdx + 1]
+      ? path.resolve(args[outArgIdx + 1])
+      : DEFAULT_OUT_DIR;
 
-  console.log(`[pipeline] Fetching EU Open Data snapshots -> ${outDir}`);
+  console.log(`[pipeline] Fetching Wave 1 + Wave 2 EU Open Data snapshots -> ${outDir}`);
   await mkdir(path.join(outDir, 'indicators'), { recursive: true });
   await mkdir(path.join(outDir, 'geo'), { recursive: true });
 
@@ -103,9 +120,13 @@ async function runPipeline(): Promise<void> {
     });
   };
 
-  // 1. Wave 1 Time-Series Connectors (run in controlled batches for polite rate usage)
+  // 1. Eurostat (incl. Wave 2 Inflation Drivers), ECB, Bundesbank, AMECO
   const tsJobs: Array<{ id: string; run: () => Promise<IndicatorDataset> }> = [
     { id: 'hicp_inflation', run: () => fetchEurostatHicp() },
+    { id: 'hicp_core', run: () => fetchEurostatHicpCore() },
+    { id: 'hicp_energy', run: () => fetchEurostatHicpEnergy() },
+    { id: 'hicp_food', run: () => fetchEurostatHicpFood() },
+    { id: 'hicp_services', run: () => fetchEurostatHicpServices() },
     { id: 'gdp_growth_q', run: () => fetchEurostatGdpQuarterly() },
     { id: 'unemployment_m', run: () => fetchEurostatUnemployment() },
     { id: 'ecb_dfr', run: () => fetchEcbDepositRate() },
@@ -128,10 +149,12 @@ async function runPipeline(): Promise<void> {
     const summary = summarizeTimeseries(ds, relFile);
     manifestDatasets[job.id] = summary;
     recordSource(ds.source, ds.fetchedAt);
-    console.log(`ok (${summary.geoCount} geos, ${summary.pointCount} pts, latest ${summary.latestPeriod})`);
+    console.log(
+      `ok (${summary.geoCount} geos, ${summary.pointCount} pts, latest ${summary.latestPeriod})`
+    );
   }
 
-  // 2. Wave 1 Regional NUTS-2 Datasets
+  // 2. Regional NUTS-2 Datasets (Eurostat NUTS-2024)
   const regionalJobs: Array<{ id: string; run: () => Promise<RegionalDataset> }> = [
     { id: 'nuts2_gdp_per_capita', run: () => fetchEurostatNuts2GdpPerCapita() },
     { id: 'nuts2_unemployment', run: () => fetchEurostatNuts2Unemployment() },
@@ -148,8 +171,8 @@ async function runPipeline(): Promise<void> {
     console.log(`ok (${summary.geoCount} NUTS-2 regions, latest ${summary.latestPeriod})`);
   }
 
-  // 3. GISCO GeoJSON Geometries (EU-27 NUTS-0 + NUTS-2)
-  process.stdout.write('  - fetching GISCO NUTS-0 & NUTS-2 GeoJSON ... ');
+  // 3. GISCO GeoJSON Geometries (EU-27 NUTS-0 + NUTS-2 2024)
+  process.stdout.write('  - fetching GISCO NUTS-0 & NUTS-2 (2024) GeoJSON ... ');
   const [eu0Geo, eu2Geo] = await Promise.all([
     fetchGiscoEu27CountriesGeoJson(),
     fetchGiscoEu27Nuts2GeoJson(),
@@ -157,26 +180,26 @@ async function runPipeline(): Promise<void> {
   await writeJson(path.join(outDir, 'geo/eu-nuts0.json'), eu0Geo);
   await writeJson(path.join(outDir, 'geo/eu-nuts2.json'), eu2Geo);
   recordSource('eu_vocabularies', new Date().toISOString());
-  console.log(`ok (${eu0Geo.features.length} countries, ${eu2Geo.features.length} NUTS-2 polygons)`);
+  console.log(
+    `ok (${eu0Geo.features.length} countries, ${eu2Geo.features.length} NUTS-2 polygons)`
+  );
 
-  // 4. Optional Wave 2 Connectors (OECD + Destatis if token present)
+  // 4. Wave 2: OECD SDMX Composite Leading Indicator (runs by default; preserves last good snapshot if OECD rate-limits)
   let oecdStatus: SourceStatus = {
     source: 'oecd',
     wave: 2,
     status: 'planned',
     indicatorCount: 0,
-    note: {
-      de: 'Welle-2-Adapter im Schema bereit (aktivierbar via --include-wave2).',
-      en: 'Wave 2 adapter ready in schema (enable via --include-wave2).',
-    },
   };
-  if (includeWave2) {
+  const oecdRel = 'indicators/oecd_cli.json';
+  const oecdPath = path.join(outDir, oecdRel);
+  if (!skipOecd) {
     try {
-      process.stdout.write('  - fetching oecd_cli (Wave 2) ... ');
+      process.stdout.write('  - fetching oecd_cli (Wave 2 OECD SDMX) ... ');
       const ds = await fetchOecdCli();
-      const relFile = 'indicators/oecd_cli.json';
-      await writeJson(path.join(outDir, relFile), ds);
-      manifestDatasets.oecd_cli = summarizeTimeseries(ds, relFile);
+      await writeJson(oecdPath, ds);
+      const summary = summarizeTimeseries(ds, oecdRel);
+      manifestDatasets.oecd_cli = summary;
       oecdStatus = {
         source: 'oecd',
         wave: 2,
@@ -184,13 +207,33 @@ async function runPipeline(): Promise<void> {
         indicatorCount: 1,
         lastFetchedAt: ds.fetchedAt,
       };
-      console.log('ok');
+      console.log(
+        `ok (${summary.geoCount} geos, ${summary.pointCount} pts, latest ${summary.latestPeriod})`
+      );
     } catch (err) {
-      console.warn(`skipped (${err instanceof Error ? err.message : String(err)})`);
-      oecdStatus.status = 'error';
+      const cached = await readExistingTimeseries(oecdPath);
+      if (cached) {
+        manifestDatasets.oecd_cli = summarizeTimeseries(cached, oecdRel);
+        oecdStatus = {
+          source: 'oecd',
+          wave: 2,
+          status: 'active',
+          indicatorCount: 1,
+          lastFetchedAt: cached.fetchedAt,
+          note: {
+            de: 'Vorheriger OECD-Snapshot beibehalten (temporärer Upstream-Fehler).',
+            en: 'Retained prior OECD snapshot (temporary upstream error).',
+          },
+        };
+        console.warn(`upstream error -> kept prior snapshot`);
+      } else {
+        console.warn(`skipped (${err instanceof Error ? err.message : String(err)})`);
+        oecdStatus.status = 'error';
+      }
     }
   }
 
+  // 5. Wave 2: Optional Destatis GENESIS v5.1 (activates automatically when DESTATIS_API_TOKEN secret is set)
   let destatisStatus: SourceStatus = {
     source: 'destatis',
     wave: 2,
@@ -201,14 +244,16 @@ async function runPipeline(): Promise<void> {
       en: 'Activates automatically once free GitHub Secret DESTATIS_API_TOKEN is configured.',
     },
   };
+  const destatisRel = 'indicators/destatis_cpi_energy.json';
+  const destatisPath = path.join(outDir, destatisRel);
   if (process.env.DESTATIS_API_TOKEN) {
     try {
       process.stdout.write('  - fetching destatis_cpi_energy (Wave 2 token) ... ');
       const ds = await fetchDestatisCpiDetail();
       if (ds) {
-        const relFile = 'indicators/destatis_cpi_energy.json';
-        await writeJson(path.join(outDir, relFile), ds);
-        manifestDatasets.destatis_cpi_energy = summarizeTimeseries(ds, relFile);
+        await writeJson(destatisPath, ds);
+        const summary = summarizeTimeseries(ds, destatisRel);
+        manifestDatasets.destatis_cpi_energy = summary;
         destatisStatus = {
           source: 'destatis',
           wave: 2,
@@ -216,13 +261,30 @@ async function runPipeline(): Promise<void> {
           indicatorCount: 1,
           lastFetchedAt: ds.fetchedAt,
         };
-        console.log('ok');
+        console.log(`ok (${summary.pointCount} pts, latest ${summary.latestPeriod})`);
       } else {
         console.log('skipped (empty response)');
       }
     } catch (err) {
-      console.warn(`skipped (${err instanceof Error ? err.message : String(err)})`);
-      destatisStatus.status = 'error';
+      const cached = await readExistingTimeseries(destatisPath);
+      if (cached) {
+        manifestDatasets.destatis_cpi_energy = summarizeTimeseries(cached, destatisRel);
+        destatisStatus = {
+          source: 'destatis',
+          wave: 2,
+          status: 'active',
+          indicatorCount: 1,
+          lastFetchedAt: cached.fetchedAt,
+          note: {
+            de: 'Vorheriger Destatis-Snapshot beibehalten (temporärer Upstream-Fehler).',
+            en: 'Retained prior Destatis snapshot (temporary upstream error).',
+          },
+        };
+        console.warn(`upstream error -> kept prior Destatis snapshot`);
+      } else {
+        console.warn(`skipped (${err instanceof Error ? err.message : String(err)})`);
+        destatisStatus.status = 'error';
+      }
     }
   }
 
@@ -255,10 +317,11 @@ async function runPipeline(): Promise<void> {
   });
 
   await writeJson(path.join(outDir, 'manifest.json'), manifest);
-  console.log(`[pipeline] Done! Wrote manifest.json with ${Object.keys(manifestDatasets).length} datasets.`);
+  console.log(
+    `[pipeline] Done! Wrote manifest.json with ${Object.keys(manifestDatasets).length} datasets.`
+  );
 }
 
-// Only execute CLI when invoked directly (not when imported by MCP server via ./live)
 const isDirectRun =
   process.argv[1] &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

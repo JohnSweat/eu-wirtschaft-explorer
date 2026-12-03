@@ -70,7 +70,7 @@ export const DATA_SOURCES: readonly DataSourceMeta[] = [
     wave: 1,
     name: { de: 'EU Vocabularies & GISCO Geodaten', en: 'EU Vocabularies & GISCO Geodata' },
     shortName: 'EU Vocab / GISCO',
-    protocol: 'GeoJSON / Referenzlisten',
+    protocol: 'GeoJSON / ISO & NUTS',
     auth: { de: 'Kein API-Key nötig', en: 'No API key required' },
     docsUrl: 'https://op.europa.eu/en/web/eu-vocabularies',
     description: {
@@ -83,12 +83,12 @@ export const DATA_SOURCES: readonly DataSourceMeta[] = [
     wave: 2,
     name: { de: 'OECD Data Explorer', en: 'OECD Data Explorer' },
     shortName: 'OECD',
-    protocol: 'SDMX REST (Rate-Limited)',
-    auth: { de: 'Kein API-Key nötig (Welle 2)', en: 'No API key required (Wave 2)' },
+    protocol: 'SDMX REST',
+    auth: { de: 'Kein API-Key nötig', en: 'No API key required' },
     docsUrl: 'https://www.oecd.org/en/data/insights/data-explainers/2024/09/api.html',
     description: {
-      de: 'Konjunktur-Frühindikatoren (Composite Leading Indicator, CLI) und internationale Benchmarks (US, UK, JP).',
-      en: 'Composite Leading Indicators (CLI) and international benchmarks (US, UK, JP).',
+      de: 'Konjunktur-Frühindikatoren (Composite Leading Indicator, CLI) und internationale Benchmarks (USA, UK, Japan, China, G7).',
+      en: 'Composite Leading Indicators (CLI) and international benchmarks (US, UK, Japan, China, G7).',
     },
   },
   {
@@ -619,7 +619,7 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     referenceLines: [],
     glossaryIds: ['nuts2', 'arbeitslosenquote'],
   },
-  // Wave 2 — Schema & source definitions ready from day 1
+  // Wave 2 — Live OECD CLI + Inflation Drivers (ECOICOP v2) + Optional Destatis GENESIS
   {
     id: 'oecd_cli',
     source: 'oecd',
@@ -629,31 +629,171 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     unit: 'index',
     unitLabel: { de: 'Index (100 = Trend)', en: 'Index (100 = Trend)' },
     datasetCode: 'OECD.SDD.STES,DSD_STES@DF_CLI',
-    apiEndpointHint: 'OECD SDMX /public/rest/data/OECD.SDD.STES,DSD_STES@DF_CLI',
+    apiEndpointHint: 'OECD SDMX /public/rest/data/OECD.SDD.STES,DSD_STES@DF_CLI,/',
     sourceUrl: 'https://www.oecd.org/en/data/indicators/composite-leading-indicator-cli.html',
     isRegional: false,
     isForecastCapable: false,
     isOverlayFriendly: true,
     higherIsBetter: true,
-    defaultGeo: ['DE', 'FR', 'IT', 'ES'],
+    defaultGeo: ['DE', 'FR', 'US', 'GB', 'JP', 'G7'],
     title: { de: 'OECD-Konjunkturfrühindikator (CLI)', en: 'OECD Composite Leading Indicator (CLI)' },
-    shortTitle: { de: 'OECD-Frühindikator', en: 'OECD CLI' },
+    shortTitle: { de: 'OECD-Frühindikator (CLI)', en: 'OECD Leading Indicator (CLI)' },
     shortExplanation: {
-      de: 'Sammelindikator der OECD, der konjunkturelle Wendepunkte etwa 6–9 Monate vor den offiziellen BIP-Zahlen signalisiert.',
-      en: 'OECD composite indicator designed to signal economic turning points roughly 6–9 months ahead of official GDP.',
+      de: 'Sammelindikator der OECD, der konjunkturelle Wendepunkte rund 6–9 Monate vor den offiziellen BIP-Zahlen signalisiert – inkl. internationaler Benchmarks.',
+      en: 'OECD composite indicator designed to signal business-cycle turning points roughly 6–9 months ahead of official GDP—including global benchmarks.',
     },
     whyItMatters: {
-      de: 'Verbindet EU-Daten mit internationalen Benchmarks wie USA, Großbritannien und Japan (Welle 2 via GitHub Actions).',
-      en: 'Connects EU macro trends with international benchmarks such as the US, UK, and Japan (Wave 2 via GitHub Actions).',
+      de: 'Verbindet Europas größte Volkswirtschaften direkt mit USA, Großbritannien, Japan, China und dem G7-Durchschnitt.',
+      en: 'Directly benchmarks Europe’s largest economies against the US, UK, Japan, China, and the G7 aggregate.',
     },
     howToRead: {
-      de: 'Werte über 100 und steigend deuten auf Expansion; Werte unter 100 und fallend auf Abschwung.',
-      en: 'Readings above 100 and rising indicate expansion; below 100 and falling indicate slowdown.',
+      de: 'Werte über 100 und steigend deuten auf Expansion; Werte unter 100 und fallend signalisieren konjunkturellen Gegenwind.',
+      en: 'Readings above 100 and rising signal expansion; below 100 and falling indicate cyclical slowdown.',
     },
     referenceLines: [
-      { value: 100, label: { de: 'Langfrist-Trend (100)', en: 'Long-term trend (100)' }, tone: 'neutral' },
+      { value: 100, label: { de: 'Langfrist-Trend (100)', en: 'Long-term trend (100)' }, tone: 'target' },
     ],
-    glossaryIds: ['oecd_cli'],
+    glossaryIds: ['oecd_cli', 'bip_real'],
+  },
+  {
+    id: 'hicp_core',
+    source: 'eurostat',
+    wave: 2,
+    category: 'prices_rates',
+    frequency: 'M',
+    unit: 'pct',
+    unitLabel: { de: '% zum Vorjahr', en: '% YoY' },
+    datasetCode: 'prc_hicp_minr (TOT_X_NRG_FOOD)',
+    apiEndpointHint: 'Eurostat /data/prc_hicp_minr?unit=RCH_A&coicop18=TOT_X_NRG_FOOD',
+    sourceUrl: 'https://ec.europa.eu/eurostat/databrowser/product/view/prc_hicp_minr',
+    isRegional: false,
+    isForecastCapable: false,
+    isOverlayFriendly: true,
+    higherIsBetter: false,
+    defaultGeo: ['DE', 'AT', 'ES', 'EA21'],
+    title: { de: 'Kerninflation (HVPI ohne Energie & Lebensmittel)', en: 'Core Inflation (HICP ex. Energy & Food)' },
+    shortTitle: { de: 'Kerninflation (HVPI)', en: 'Core Inflation (HICP)' },
+    shortExplanation: {
+      de: 'Misst die zugrunde liegende Inflation ohne stark schwankende Energie- und Lebensmittelpreise – die wichtigste Richtschnur der EZB.',
+      en: 'Measures underlying inflation excluding volatile energy and food prices—the ECB’s primary gauge of persistent price pressure.',
+    },
+    whyItMatters: {
+      de: 'Selbst wenn Benzin oder Strom billiger werden, zeigt eine hartnäckige Kerninflation, dass Löhne und Dienstleistungspreise weiter treiben.',
+      en: 'Even when fuel or power prices drop, sticky core inflation shows that wages and service prices continue pushing costs higher.',
+    },
+    howToRead: {
+      de: 'Liegt die Kerninflation dauerhaft über 2 %, zögert die EZB meist mit weiteren Zinssenkungen.',
+      en: 'When core inflation stays persistently above 2%, the ECB is typically cautious about cutting interest rates.',
+    },
+    referenceLines: [
+      { value: 2.0, label: { de: 'EZB-Ziel (2,0 %)', en: 'ECB Target (2.0%)' }, tone: 'target' },
+    ],
+    glossaryIds: ['kerninflation', 'hvpi', 'ezb_dfr'],
+  },
+  {
+    id: 'hicp_energy',
+    source: 'eurostat',
+    wave: 2,
+    category: 'prices_rates',
+    frequency: 'M',
+    unit: 'pct',
+    unitLabel: { de: '% zum Vorjahr', en: '% YoY' },
+    datasetCode: 'prc_hicp_minr (NRG)',
+    apiEndpointHint: 'Eurostat /data/prc_hicp_minr?unit=RCH_A&coicop18=NRG',
+    sourceUrl: 'https://ec.europa.eu/eurostat/databrowser/product/view/prc_hicp_minr',
+    isRegional: false,
+    isForecastCapable: false,
+    isOverlayFriendly: true,
+    higherIsBetter: false,
+    defaultGeo: ['DE', 'AT', 'ES', 'EA21'],
+    title: { de: 'Energie-Inflation (Strom, Gas, Kraftstoffe)', en: 'Energy Inflation (Power, Gas, Fuels)' },
+    shortTitle: { de: 'Energie-Preise (HVPI)', en: 'Energy Prices (HICP)' },
+    shortExplanation: {
+      de: 'Jährliche Preisveränderung für Haushaltsenergie (Strom, Gas, Heizöl, Fernwärme) und Kraftstoffe im harmonisierten EU-Warenkorb.',
+      en: 'Annual price change for household energy (electricity, gas, heating fuel) and motor fuels in the harmonized EU basket.',
+    },
+    whyItMatters: {
+      de: 'Energie ist der volatilste Treiber der Gesamtinflation – Ausschläge von +40 % oder −10 % schlagen sofort auf Haushalte und Industrie durch.',
+      en: 'Energy is the most volatile headline inflation driver—swings from +40% to −10% immediately hit households and industry.',
+    },
+    howToRead: {
+      de: 'Negative Werte unter 0 % bedeuten fallende Energiepreise gegenüber dem Vorjahresmonat (Basiseffekte nach Schocks).',
+      en: 'Readings below 0% mean falling energy prices year-over-year (often driven by post-shock base effects).',
+    },
+    referenceLines: [
+      { value: 0, label: { de: 'Nulllinie (0 %)', en: 'Zero line (0%)' }, tone: 'neutral' },
+    ],
+    glossaryIds: ['hvpi', 'kerninflation'],
+  },
+  {
+    id: 'hicp_food',
+    source: 'eurostat',
+    wave: 2,
+    category: 'prices_rates',
+    frequency: 'M',
+    unit: 'pct',
+    unitLabel: { de: '% zum Vorjahr', en: '% YoY' },
+    datasetCode: 'prc_hicp_minr (FOOD)',
+    apiEndpointHint: 'Eurostat /data/prc_hicp_minr?unit=RCH_A&coicop18=FOOD',
+    sourceUrl: 'https://ec.europa.eu/eurostat/databrowser/product/view/prc_hicp_minr',
+    isRegional: false,
+    isForecastCapable: false,
+    isOverlayFriendly: true,
+    higherIsBetter: false,
+    defaultGeo: ['DE', 'AT', 'ES', 'EA21'],
+    title: { de: 'Lebensmittel-Inflation (inkl. Getränke)', en: 'Food Inflation (incl. Beverages)' },
+    shortTitle: { de: 'Lebensmittel (HVPI)', en: 'Food Prices (HICP)' },
+    shortExplanation: {
+      de: 'Preisentwicklung für Nahrungsmittel, Getränke und Tabak gegenüber dem Vorjahresmonat – die spürbarste Alltagsinflation im Supermarkt.',
+      en: 'Year-on-year price change for food, beverages, and tobacco—the inflation category households notice most at checkout.',
+    },
+    whyItMatters: {
+      de: 'Lebensmittelpreise prägen die gefühlte Inflation besonders stark und belasten Haushalte mit geringerem Einkommen überproportional.',
+      en: 'Food prices heavily shape perceived inflation and disproportionately affect lower-income households.',
+    },
+    howToRead: {
+      de: 'Wichtig: Ein Rückgang von +15 % auf +2 % bedeutet nicht, dass Lebensmittel billiger werden – sie steigen nur langsamer weiter.',
+      en: 'Important: A drop from +15% to +2% does not mean groceries got cheaper—only that prices are rising more slowly.',
+    },
+    referenceLines: [
+      { value: 2.0, label: { de: '2,0 %-Marke', en: '2.0% mark' }, tone: 'target' },
+    ],
+    glossaryIds: ['hvpi', 'kerninflation'],
+  },
+  {
+    id: 'hicp_services',
+    source: 'eurostat',
+    wave: 2,
+    category: 'prices_rates',
+    frequency: 'M',
+    unit: 'pct',
+    unitLabel: { de: '% zum Vorjahr', en: '% YoY' },
+    datasetCode: 'prc_hicp_minr (SERV)',
+    apiEndpointHint: 'Eurostat /data/prc_hicp_minr?unit=RCH_A&coicop18=SERV',
+    sourceUrl: 'https://ec.europa.eu/eurostat/databrowser/product/view/prc_hicp_minr',
+    isRegional: false,
+    isForecastCapable: false,
+    isOverlayFriendly: true,
+    higherIsBetter: false,
+    defaultGeo: ['DE', 'AT', 'ES', 'EA21'],
+    title: { de: 'Dienstleistungs-Inflation (Gastronomie, Mieten, Reisen)', en: 'Services Inflation (Hospitality, Rents, Travel)' },
+    shortTitle: { de: 'Dienstleistungen (HVPI)', en: 'Services (HICP)' },
+    shortExplanation: {
+      de: 'Preisentwicklung im Dienstleistungssektor (u. a. Mieten, Gastronomie, Versicherungen, Pflege, Reisen) – stark getrieben von der Lohnentwicklung.',
+      en: 'Annual price growth across services (rents, hospitality, insurance, transport, leisure)—strongly driven by domestic wage growth.',
+    },
+    whyItMatters: {
+      de: 'Dienstleistungen machen fast die Hälfte des Warenkorbs aus und kühlen nach Inflationsschüben deutlich langsamer ab als Güter.',
+      en: 'Services represent nearly half of the HICP basket and tend to cool far more slowly than goods after inflation shocks.',
+    },
+    howToRead: {
+      de: 'Ein zäher Wert über 3–4 % erklärt oft, warum die Gesamtinflation trotz ruhiger Energiepreise über dem 2-%-Ziel bleibt.',
+      en: 'Sticky readings above 3–4% often explain why headline inflation stays above 2% even after energy prices stabilize.',
+    },
+    referenceLines: [
+      { value: 2.0, label: { de: 'EZB-Ziel (2,0 %)', en: 'ECB Target (2.0%)' }, tone: 'target' },
+    ],
+    glossaryIds: ['kerninflation', 'hvpi'],
   },
   {
     id: 'destatis_cpi_energy',
@@ -671,25 +811,40 @@ export const INDICATOR_CATALOG: readonly IndicatorDefinition[] = [
     isOverlayFriendly: true,
     higherIsBetter: false,
     defaultGeo: ['DE'],
-    title: { de: 'Destatis Verbraucherpreise Detail (DE)', en: 'Destatis Detailed CPI Basket (DE)' },
-    shortTitle: { de: 'Destatis VPI-Detail', en: 'Destatis CPI Detail' },
+    title: { de: 'Destatis Verbraucherpreisindex (DE, GENESIS)', en: 'Destatis Consumer Price Index (DE, GENESIS)' },
+    shortTitle: { de: 'Destatis VPI (DE)', en: 'Destatis CPI (DE)' },
     shortExplanation: {
-      de: 'Detaillierte deutsche Verbraucherpreis-Teilkategorien (z. B. Energie, Nahrungsmittel, Mieten) direkt aus GENESIS-Online.',
-      en: 'Granular German Consumer Price Index sub-categories (energy, food, housing) directly from GENESIS-Online.',
+      de: 'Nationaler deutscher Verbraucherpreisindex (VPI) direkt aus GENESIS-Online – ergänzt den harmonisierten EU-HVPI um die amtliche deutsche Messreihe.',
+      en: 'National German Consumer Price Index (CPI) directly from GENESIS-Online—complementing Eurostat HICP with Germany’s domestic series.',
     },
     whyItMatters: {
       de: 'Aktiviert sich automatisch in der GitHub-Actions-Pipeline, sobald dein kostenloser DESTATIS_API_TOKEN als Repository Secret gesetzt ist.',
       en: 'Activates automatically in the GitHub Actions pipeline as soon as your free DESTATIS_API_TOKEN is set as a repository secret.',
     },
     howToRead: {
-      de: 'Zeigt, welche Alltagskategorien die deutsche Gesamtinflation tatsächlich treiben oder dämpfen.',
-      en: 'Shows which household spending categories actually drive or dampen headline German inflation.',
+      de: 'Der deutsche VPI gewichtet selbstgenutztes Wohneigentum anders als der EU-HVPI und weicht daher oft leicht ab.',
+      en: 'Germany’s national CPI weights owner-occupied housing differently than EU HICP, leading to small recurring differences.',
     },
     referenceLines: [],
     glossaryIds: ['destatis_vpi', 'hvpi'],
     requiresSecret: 'DESTATIS_API_TOKEN',
   },
 ];
+
+export const EU27_MAP_INDICATOR_IDS = [
+  'hicp_inflation',
+  'hicp_core',
+  'hicp_energy',
+  'gdp_growth_q',
+  'unemployment_m',
+  'gov_bond_10y',
+  'ameco_debt_gdp',
+] as const;
+
+export const NUTS2_MAP_INDICATOR_IDS = [
+  'nuts2_gdp_per_capita',
+  'nuts2_unemployment',
+] as const;
 
 export const INDICATOR_MAP = new Map(INDICATOR_CATALOG.map((i) => [i.id, i]));
 
@@ -699,6 +854,10 @@ export function getIndicator(id: string): IndicatorDefinition | undefined {
 
 export function getWave1TimeSeriesIndicators(): IndicatorDefinition[] {
   return INDICATOR_CATALOG.filter((i) => i.wave === 1 && !i.isRegional);
+}
+
+export function getAllTimeSeriesIndicators(): IndicatorDefinition[] {
+  return INDICATOR_CATALOG.filter((i) => !i.isRegional);
 }
 
 export function getRegionalIndicators(): IndicatorDefinition[] {
