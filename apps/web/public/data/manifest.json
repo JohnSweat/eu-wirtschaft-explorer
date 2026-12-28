@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "generatedAt": "2026-12-21T15:23:30.665Z",
+  "generatedAt": "2026-12-28T16:41:17.926Z",
   "basePagesUrl": "https://johnsweat.github.io/eu-wirtschaft-explorer/",
   "datasets": {
     "ameco_debt_gdp": {
@@ -43,7 +43,7 @@
       "file": "indicators/de_bund_10y.json",
       "kind": "timeseries",
       "source": "bundesbank",
-      "fetchedAt": "2026-12-21T15:19:56.089Z",
+      "fetchedAt": "2026-12-28T16:38:59.249Z",
       "latestPeriod": "2026-12",
       "geoCount": 1,
       "pointCount": 144
@@ -88,7 +88,7 @@
       "file": "indicators/gdp_growth_q.json",
       "kind": "timeseries",
       "source": "eurostat",
-      "fetchedAt": "2026-12-21T15:17:38.896Z",
+      "fetchedAt": "2026-12-28T16:37:55.290Z",
       "latestPeriod": "2026-Q3",
       "geoCount": 29,
       "pointCount": 1363
@@ -187,10 +187,10 @@
       "file": "indicators/unemployment_m.json",
       "kind": "timeseries",
       "source": "eurostat",
-      "fetchedAt": "2026-12-21T15:17:39.102Z",
+      "fetchedAt": "2026-12-28T16:37:55.922Z",
       "latestPeriod": "2026-11",
       "geoCount": 29,
-      "pointCount": 4120
+      "pointCount": 4121
     }
   },
   "sources": [
@@ -199,7 +199,7 @@
       "wave": 1,
       "status": "active",
       "indicatorCount": 10,
-      "lastFetchedAt": "2026-12-21T15:17:39.102Z"
+      "lastFetchedAt": "2026-12-28T16:37:55.922Z"
     },
     {
       "source": "ecb",
@@ -211,20 +211,16 @@
     {
       "source": "ameco",
       "wave": 1,
-      "status": "stale",
+      "status": "active",
       "indicatorCount": 4,
-      "lastFetchedAt": "2026-12-02T19:54:16.520Z",
-      "note": {
-        "de": "Einzelne Zeitreihen nutzten beim letzten Lauf den vorherigen Snapshot.",
-        "en": "One or more series retained the previous snapshot on the latest run."
-      }
+      "lastFetchedAt": "2026-12-02T19:54:16.520Z"
     },
     {
       "source": "bundesbank",
       "wave": 1,
       "status": "active",
       "indicatorCount": 2,
-      "lastFetchedAt": "2026-12-21T15:19:56.089Z"
+      "lastFetchedAt": "2026-12-28T16:38:59.249Z"
     },
     {
       "source": "eu_vocabularies",
